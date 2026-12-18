@@ -1,0 +1,65 @@
+name: s3dyeh-rag
+services:
+  vector:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    cpus: 1
+    mem_limit: 1g
+    shm_size: 128mb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: rag
+      POSTGRES_PASSWORD: ${DB_ADMIN:?Run install.sh first}
+      RAG_DB_PASSWORD: ${DB_PASS:?Run install.sh first}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -d rag -U postgres && psql -U postgres -d rag -Atc \"SELECT extname FROM pg_extension WHERE extname='vector'\" | grep -x vector"]
+      interval: 8s
+      timeout: 5s
+      retries: 15
+  api:
+    image: s3dyeh-rag:${RAG_TAG:-preview}
+    build: .
+    restart: unless-stopped
+    cpus: 1.5
+    mem_limit: 3g
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,size=300m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      vector:
+        condition: service_healthy
+    environment:
+      RKH_VECTOR_STORAGE: PGVectorStorage
+      RKH_INDEX: /data
+      POSTGRES_USER: rag_app
+      POSTGRES_PASSWORD: ${DB_PASS:?Run install.sh first}
+      POSTGRES_HOST: vector
+      POSTGRES_DATABASE: rag
+      POSTGRES_MAX_CONNECTIONS: "5"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes: [index:/data]
+    networks:
+      database:
+      proxy:
+        aliases: [s3dyeh-rag-api]
+      egress:
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u;u.urlopen('http://127.0.0.1:8000/api/health', timeout=6)"]
+      interval: 12s
+      timeout: 8s
+      retries: 12
+networks:
+  database:
+    internal: true
+  proxy:
+    name: s3dyeh-rag-proxy
+    internal: true
+  egress:
+volumes:
+  pgdata:
+  index:

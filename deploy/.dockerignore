@@ -1,0 +1,14 @@
+*
+!pyproject.toml
+!uv.lock
+!pdf/
+!pdf/**
+!realknowledgehub_rag/
+!realknowledgehub_rag/**
+!web/
+!web/dist/
+!web/dist/**
+**/.env*
+**/__pycache__/
+**/tests/
+**/*.log
