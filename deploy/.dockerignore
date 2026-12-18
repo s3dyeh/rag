@@ -6,8 +6,11 @@
 !realknowledgehub_rag/
 !realknowledgehub_rag/**
 !web/
-!web/dist/
-!web/dist/**
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/src.jsx
+!web/style.css
 **/.env*
 **/__pycache__/
 **/tests/

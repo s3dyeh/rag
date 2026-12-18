@@ -18,3 +18,11 @@ models/
 web/node_modules/
 web/dist/
 .storage/
+
+*.password
+*.pre_ingestion.json
+*.pre-ingestion.json
+*.pdf
+*.tar.gz
+*.zip
+.runtime/

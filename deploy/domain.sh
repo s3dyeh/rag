@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-app=/opt/s3dyeh-rag
+app=/opt/s3dyeh-rag-runtime
 cd "$app"
-site=rag.s3dyeh.com
-dir=/root/docker/frontend
+site=$(cat domain)
+ip=$(cat address)
+dir=$(cat proxy-root)
+[[ "$site" =~ ^[a-z0-9-]+([.][a-z0-9-]+)+$ && "$ip" =~ ^[0-9.]+$ && "$dir" = /* ]]
 conf=$dir/nginx/default.conf
 root=$dir/certbot/www
 base=$dir/certbot/conf/s3dyeh-rag
@@ -34,20 +36,20 @@ write_conf() {
     cat <<'HTTP'
 server {
     listen 80;
-    server_name rag.s3dyeh.com;
+    server_name RAG_HOSTNAME;
     location ^~ /.well-known/acme-challenge/ { root /var/www/certbot; try_files $uri =404; }
-    location / { return 308 https://rag.s3dyeh.com$request_uri; }
+    location / { return 308 https://RAG_HOSTNAME$request_uri; }
 }
 server {
     listen 443 ssl;
-    server_name rag.s3dyeh.com;
+    server_name RAG_HOSTNAME;
 HTTP
     if [[ $1 == prepare ]]; then
         echo '    ssl_reject_handshake on; return 444;'
     else
         cat <<'HTTPS'
-    ssl_certificate /etc/letsencrypt/s3dyeh-rag/acme/live/rag.s3dyeh.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/s3dyeh-rag/acme/live/rag.s3dyeh.com/privkey.pem;
+    ssl_certificate /etc/letsencrypt/s3dyeh-rag/acme/live/RAG_HOSTNAME/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/s3dyeh-rag/acme/live/RAG_HOSTNAME/privkey.pem;
     resolver 127.0.0.11 valid=15s ipv6=off;
     auth_basic "S3dyeh";
     auth_basic_user_file /etc/letsencrypt/s3dyeh-rag/users;
@@ -60,7 +62,7 @@ HTTP
         set $rag_service s3dyeh-rag-api:8000;
         proxy_pass http://$rag_service;
         proxy_set_header Authorization "";
-        proxy_set_header Host rag.s3dyeh.com;
+        proxy_set_header Host RAG_HOSTNAME;
         proxy_http_version 1.1;
         proxy_read_timeout 900s;
         proxy_send_timeout 900s;
@@ -82,7 +84,7 @@ activate() {
         if docker exec nginx nginx -T 2>/dev/null | grep -F "$site" >/dev/null; then echo "Domain in use"; exit 1; fi
         first=1
     fi
-    write_conf "$mode" > "$base/site.new"
+    write_conf "$mode" | sed "s/RAG_HOSTNAME/$site/g" > "$base/site.new"
     cmp "$conf" "$backup/default.conf"
     mv "$base/site.new" "$file"
     if ((first)); then printf '\n%s\n' "$inc" >> "$conf"; fi
@@ -117,7 +119,7 @@ Description=Renew RAG certificate
 After=docker.service network-online.target
 [Service]
 Type=oneshot
-ExecStart=/bin/bash /opt/s3dyeh-rag/domain.sh renew
+ExecStart=/bin/bash /opt/s3dyeh-rag-runtime/domain.sh renew
 SERVICE
     cat >"$unit.timer" <<'TIMER'
 # Managed by s3dyeh-rag
@@ -148,7 +150,7 @@ case "$1" in
             echo "HTTP ready"
         else
             grep -Fxq "$inc" "$conf"
-            python3 -c 'import socket,sys; a={s[4][0] for s in socket.getaddrinfo("rag.s3dyeh.com",443)};sys.exit(0 if a=={"194.195.87.213"} else "Unexpected DNS "+str(a))'
+            python3 -c 'import socket,sys; a={s[4][0] for s in socket.getaddrinfo(sys.argv[1],443)};sys.exit(0 if a=={sys.argv[2]} else "Unexpected DNS "+str(a))' "$site" "$ip"
             cert certonly --webroot -w "$root" -d "$site" --keep-until-expiring
             grep -Eq '^[a-f0-9]{40}$' rag.password
             printf 'rag:%s\n' "$(openssl passwd -apr1 -stdin < rag.password)" > "$base/users"

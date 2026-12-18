@@ -1,3 +1,11 @@
+FROM node:24-bookworm-slim AS frontend
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/index.html web/src.jsx web/style.css ./
+COPY realknowledgehub_rag/ui/ /src/realknowledgehub_rag/ui/
+RUN npm run build && cp /src/realknowledgehub_rag/ui/Noto-LICENSE.txt dist/
+
 FROM python:3.13-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 HF_HUB_OFFLINE=1
 WORKDIR /srv/RealKnowledgeHub-RAG
@@ -8,7 +16,7 @@ RUN uv sync --frozen --no-dev --no-cache --no-install-project --no-install-packa
 ENV PATH=/srv/RealKnowledgeHub-RAG/.venv/bin:$PATH
 COPY pdf/realsoft_pdf ./realsoft_pdf
 COPY realknowledgehub_rag ./realknowledgehub_rag
-COPY web/dist ./web/dist
+COPY --from=frontend /src/web/dist ./web/dist
 RUN mkdir /data && chown 10001:10001 /data && chmod -R a+rX realsoft_pdf realknowledgehub_rag web
 USER 10001:10001
 RUN python -c "import asyncpg,pgvector;from realknowledgehub_rag.api import create_app,WEB;assert (WEB/'index.html').is_file();create_app()"
