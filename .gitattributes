@@ -1,0 +1,5 @@
+*.sh text eol=lf
+*.yaml text eol=lf
+*.woff2 binary
+Dockerfile text eol=lf
+*.cmd text eol=crlf

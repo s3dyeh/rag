@@ -22,7 +22,6 @@ services:
       retries: 15
   api:
     image: s3dyeh-rag:${RAG_TAG:-preview}
-    build: .
     restart: unless-stopped
     cpus: 1.5
     mem_limit: 3g
