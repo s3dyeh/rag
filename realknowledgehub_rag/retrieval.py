@@ -21,6 +21,7 @@ from lightrag.utils import EmbeddingFunc, Tokenizer
 from realsoft_pdf import normalize_for_search
 from realsoft_pdf.resources import YEAR_PATTERN
 
+from . import provider
 from .answers import compose, result_cells
 from .books import StatisticalBook
 from .conversation import Conversation
@@ -28,31 +29,20 @@ from .embeddings import (
     BATCH,
     BYTE_LIMIT,
     MODEL,
+    UPLOAD_BATCH,
+    IndexProgress,
     embedding_text,
     openai_embeddings,
 )
 from .graph import BookGraph
+from .language import search_terms as _terms
 from .query import Question, calculate, interpret, resolve_direct
 from .reviews import LinkReviews
+from .relations import related_field
 from .trade import question_scope, trade_answer
 
 DIM = 512
 DEFAULT_INDEX = Path("rag_storage_statistics")
-STOP = set(
-    "the a an of is was were in for how much what and did from to by which its s "
-    "في من الى حسب ما كم بلغ بلغت لعام عام سنة كانت كان هو هي".split()
-)
-
-
-def _terms(text: str) -> set[str]:
-    words = re.findall(
-        r"[+-]?\d+(?:,\d{3})*(?:\.\d+)?|[^\W\d_]+", normalize_for_search(text)
-    )
-    return {
-        re.sub(r"^(?:وال|ال)(?=[ء-ي]{3})", "", word.replace(",", ""))
-        for word in words
-        if word not in STOP
-    }
 
 
 _SOURCE_WORDS = {"شكل", "الشكل", "رسم", "الرسم", "البياني", "جدول", "الجدول", "النص", "نص", "chart", "table", "figure",
@@ -81,10 +71,23 @@ def _verified_source_lookup(book: StatisticalBook, question: Question) -> dict |
     comparisons continue through the normal statistical planner.
     """
     query = question.normalized
+    if question.series_request:
+        return None
+    if not question.years and not question.operation and not question.steps:
+        if field := related_field(book.statistical_tables, question):
+            return {
+                "source_lookup": "text",
+                "matching_cells": 0,
+                "facts": [],
+                "passages": [field],
+                "suggestions": [],
+                "analysis": None,
+                "embedding": None,
+            }
     chart = bool(re.search(r"\b(?:شكل|الشكل|رسم|الرسم|chart|figure)\b", query))
     text_only = bool(re.search(r"\b(?:النص|نص|text)\b", query))
     table_only = bool(re.search(r"\b(?:جدول|الجدول|table)\b", query))
-    if question.steps or question.comparison or (question.pair or len(question.operands) > 1) and not (chart or text_only or table_only):
+    if question.periods or question.steps or question.comparison or (question.pair or len(question.operands) > 1) and not (chart or text_only or table_only):
         return None
     if re.search(r"\b(?:احسب|قارن|مقارنة|فرق|الفرق|زائد|ناقص|تقسيم|معدل النمو|جمع|متوسط السنوات|ترتيب|أعلى|أقل|اكبر|اعلى|اقل)\b", question.effective + " " + query):
         return None
@@ -118,7 +121,8 @@ def _verified_source_lookup(book: StatisticalBook, question: Question) -> dict |
             if m.get("unit_kind") == "percent":
                 words.add("نسبه")
             matched = terms & words
-            if len(matched) < max(2, (len(terms) * 2 + 2) // 3) or not matched - subject:
+            complete_indicator = task == "card" and terms <= subject
+            if len(matched) < max(2, (len(terms) * 2 + 2) // 3) or not (matched - subject or complete_indicator):
                 continue
             score = 3 * len(matched) + 2 * len(terms & subject) + 2 * len(terms & measure)
             if not percent and m.get("unit_kind") == "percent":
@@ -209,6 +213,8 @@ def local_rag(
     *,
     embedding: str = "local",
     graph: BookGraph | None = None,
+    progress: IndexProgress | None = None,
+    client=None,
 ) -> LightRAG:
     """Isolate revisions so an earlier edition cannot supply a stale numeric answer."""
     if embedding not in ("openai", "local"):
@@ -228,7 +234,7 @@ def local_rag(
         addon_params={"language": "Arabic"},
         workspace=workspace,
         llm_model_func=_no_generation,
-        embedding_func=openai_embeddings()
+        embedding_func=openai_embeddings(progress=progress, client=client)
         if semantic
         else EmbeddingFunc(
             embedding_dim=DIM,
@@ -236,7 +242,7 @@ def local_rag(
             model_name="local-lexical-v1",
             func=_lexical_vectors,
         ),
-        embedding_batch_num=BATCH,
+        embedding_batch_num=UPLOAD_BATCH if progress else BATCH,
         embedding_func_max_async=2,
         tokenizer=Tokenizer("utf8-bytes", _Bytes()),
         chunk_token_size=BYTE_LIMIT,
@@ -281,13 +287,29 @@ def _candidate_score(query_terms: set[str], item: dict, similarity: float = 0) -
 
 
 @asynccontextmanager
-async def _indexed(book, folder, embedding):
-    rag = local_rag(folder, book, embedding=embedding)
+async def _indexed(book, folder, embedding, *, progress=None, client=None):
+    rag = local_rag(folder, book, embedding=embedding, progress=progress, client=client)
     try:
-        await book.insert(rag)
+        await book.insert(rag, progress=progress)
         yield rag
     finally:
         await rag.finalize_storages()
+
+
+async def index_upload(books, folder, progress: IndexProgress):
+    """Use the same indexes as semantic lookup, closing each book before the next."""
+    async with provider.client(provider.api_key()) as client:
+        for book in books:
+            progress.source = book.source
+            progress.phase = "checking"
+            async with _indexed(book, folder, "openai", progress=progress, client=client):
+                pass
+    if progress.stored != progress.total:
+        raise RuntimeError("Incomplete vector index")
+    progress.phase = "graph"
+    async with _graph_store(BookGraph(books), folder):
+        pass
+    progress.phase = "ready"
 
 
 def valid_question(query: str) -> bool:
@@ -356,7 +378,9 @@ def _resolve(book, question, limit, analysis, terms):
     # A scoped follow-up already has verified source IDs. Avoid searching
     # unrelated captions or losing a country carried by a column heading.
     candidates = (
-        [
+        [book.numeric_cells[uid] for uid in question.bindings]
+        if question.bindings
+        else [
             book.annual_cells[uid]
             for uid in question.series
             if book.annual_cells[uid]["year"] in question.years
@@ -365,6 +389,8 @@ def _resolve(book, question, limit, analysis, terms):
         else book.search_facts(query)
     )
     matches = [f for f in candidates if question.accepts(f)]
+    if not question.operation and len(matches) != 1:
+        matches = book.statistical_tables.narrow(question, matches)
     direct = [f for f in matches if _subject_coverage(terms, f)]
     if direct:
         matches = direct
@@ -375,7 +401,9 @@ def _resolve(book, question, limit, analysis, terms):
         entry = dict(item["metadata"], text=fact["embedding_text"])
         if "unit_en" in fact:
             entry["unit_en"] = fact["unit_en"]
-        if earlier := book.previous_year(uid):
+        if question.periods:
+            entry["period"] = question.periods[0].label
+        elif earlier := book.previous_year(uid):
             entry["previous_year"] = earlier
         result["facts"].append(entry)
     if matches:
@@ -451,11 +479,8 @@ async def _lookup(rag, book, vectors, limit, result, terms):
         for i in retrieved
         if i["metadata"]["kind"] == "fact"
     }
-    for uid, item in book.by_id.items():
-        if item["metadata"]["kind"] == "fact" and _subject_coverage(
-            terms, item["metadata"]
-        ):
-            candidates.setdefault(uid, item)
+    for uid in book.subject_matches(terms):
+        candidates.setdefault(uid, book.by_id[uid])
     for uid, item in candidates.items():
         if not vectors.question.accepts(item["metadata"]):
             continue
@@ -547,12 +572,27 @@ async def retrieve(
                 chapter = question_scope(
                     books[0], q.effective, q.series if q.anchor_book else ()
                 )
+                # A bare term may be a row (e.g. an economic activity) just
+                # as easily as a chapter name. Only explicit scopes can
+                # override a qualified dimension or a non-calendar period.
+                if (
+                    chapter
+                    and (q.periods or re.search(r"\b(?:نشاط|activity)\b", q.normalized))
+                    and not re.search(
+                        r"\b(?:chapter|section|(?:ال)?(?:باب|فصل|قسم))\b", q.normalized
+                    )
+                ):
+                    chapter = None
                 if chapter:
                     search_books = [books[0].chapters.view(chapter)]
             if len(search_books) == 1 and not q.anchor_book:
                 selected = search_books[0]
                 if hits := _verified_source_lookup(selected, q):
-                    hits.update(doc_id=selected.doc_id, book=selected.reference, query=q.metadata)
+                    hits.update(
+                        doc_id=selected.doc_id,
+                        book=selected.reference,
+                        query=q.metadata,
+                    )
                     result = await compose(selected, q.effective, hits, llm=False)
                     if conversation is not None:
                         conversation.remember(books, selected, result)
@@ -661,6 +701,7 @@ async def retrieve(
             elif (
                 library
                 and not q.issue
+                and not q.periods  # The graph only constrains calendar years.
                 and (not (q.anchor_book or q.steps) or hits["matching_cells"])
                 and (len(books) > 1 or not (hits["analysis"] or {}).get("rows"))
             ):

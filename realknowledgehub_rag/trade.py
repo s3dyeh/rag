@@ -12,6 +12,7 @@ from .answers import number
 from .books import label_key
 from .dimensions import _countries
 from .language import normalize_question, spelling_key
+from .labels import indicator
 from .statistical import (
     Plan,
     Unresolved,
@@ -962,7 +963,7 @@ _TRADE_TOPICS = re.compile(
             PAYMENTS,
             r"\b(?:trade|customs|cif|fob|account balance|net lending|goods and services)\b",
             r"(?:current|financial|capital)[- ]account|trade balance|importing[- ]countr",
-            r"تجار[يةه]|الجمركي|الحساب (?:الجاري|المالي)|الاقراض|حساب السلع والخدمات",
+            r"تجار[ةه]\b|(?:ميزان|تبادل|فائض|عجز) (?:ال)?تجاري\b|الجمركي|الحساب (?:الجاري|المالي)|الاقراض|حساب السلع والخدمات",
             r"sea (?:customs )?outlet|منفذ بحري|منافذ|وجهة|destination|دول موردة|exporting countries",
             r"\blng\b|الغاز الطبيعي المسال",
         )
@@ -985,6 +986,11 @@ def question_scope(book, question, anchors=()):
             return next(iter(owners))
     query = normalize_question(question)
     named = [c for c in chapters.sections if c.matches(query)]
+    # A price basket can have the same name as a chapter (transport, health...).
+    # Keep explicit chapter/table references, otherwise let the index label
+    # select the chapter instead of the commodity alone.
+    if indicator(query)[0] == "index_points" and not re.search(r"\b(?:chapter|section|(?:ال)?(?:باب|فصل|قسم))\b", query):
+        named = [c for c in named if indicator(c.title)[0] == "index_points"]
     if named:
         return named[0] if len(named) == 1 else None
     ref = re.search(r"(?:table|جدول)\s*(\d+)\s*[-–.]\s*(\d+)", query)

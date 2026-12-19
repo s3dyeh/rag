@@ -52,6 +52,66 @@ const newChat = () => ({ id: crypto.randomUUID(), messages: [] });
 const invalid =
   "الملف غير صالح. اختر ملف pre_ingestion بصيغة JSON صادرًا عن S3dyeh PDF.";
 const count = (n) => n.toLocaleString("en-US");
+const stages = {
+  checking: "فحص المتجهات المحفوظة",
+  embedding: "توليد المتجهات وحفظها",
+  saving: "حفظ النصوص والمراجع",
+  graph: "ربط المؤشرات والجداول",
+  ready: "اكتملت الفهرسة",
+  failed: "توقفت الفهرسة",
+};
+
+function IndexReport({ job, retry }) {
+  const ready = job.phase === "ready";
+  const failed = job.phase === "failed";
+  return (
+    <section className="index-report" aria-label="فهرسة المصادر">
+      <div className="index-heading" role="status">
+        {ready ? (
+          <Check />
+        ) : failed ? (
+          <CircleAlert />
+        ) : (
+          <LoaderCircle className="spin" />
+        )}
+        <b>{stages[job.phase]}</b>
+        <strong dir="ltr">{job.percent}%</strong>
+      </div>
+      <progress aria-label="نسبة الفهرسة" value={job.percent} max="100" />
+      <div className="index-meta">
+        <bdi>{job.phase === "graph" || ready ? "pgvector" : job.source}</bdi>
+        <bdi>{job.model}</bdi>
+      </div>
+      <dl>
+        <div>
+          <dt>المتجهات المحفوظة</dt>
+          <dd>
+            {count(job.stored)} / {count(job.total)}
+          </dd>
+        </div>
+        <div>
+          <dt>جديدة</dt>
+          <dd>{count(job.written)}</dd>
+        </div>
+        <div>
+          <dt>موجودة مسبقًا</dt>
+          <dd>{count(job.existing)}</dd>
+        </div>
+        <div>
+          <dt>توكنات الفهرسة</dt>
+          <dd>{job.tokens == null ? "غير متاح" : count(job.tokens)}</dd>
+        </div>
+      </dl>
+      <p>نصوص أُرسلت للتضمين في هذه العملية · {count(job.inputs)}</p>
+      {failed && (
+        <div role="alert">
+          {job.error}
+          {retry && <button onClick={retry}>استكمال الفهرسة</button>}
+        </div>
+      )}
+    </section>
+  );
+}
 function Brand() {
   return (
     <div className="brand" dir="ltr">
@@ -226,7 +286,10 @@ function App() {
     if (innerWidth <= 940) setDrawer(false);
   };
   const currentFiles = useRef([]);
+  const pendingFiles = useRef([]);
+  const [index, setIndex] = useState(null);
   const reset = () => {
+    setIndex(null);
     setSelected(0);
     setChats([newChat()]);
     setOptions(defaults);
@@ -294,6 +357,7 @@ function App() {
   async function upload(files) {
     if (!files.length || busy) return;
     const incoming = [...currentFiles.current, ...files];
+    pendingFiles.current = incoming;
     setModal("");
     dismissDrawer();
     await perform("upload", async () => {
@@ -313,7 +377,35 @@ function App() {
       for (const file of incoming) body.append("files", file);
       const data = await api("books", "POST", body);
       token.current = data.token;
-      currentFiles.current = incoming;
+      let job = data.index;
+      if (job) {
+        setOptions({ ...defaults, semantic: true });
+        setIndex(job);
+        let failures = 0;
+        while (job.phase !== "ready") {
+          if (job.phase === "failed") return;
+          await new Promise((resolve) => setTimeout(resolve, 850));
+          try {
+            job = await api("index");
+            failures = 0;
+            setIndex(job);
+          } catch (e) {
+            if (!token.current) throw e;
+            if (++failures >= 4) {
+              setIndex({
+                ...job,
+                phase: "failed",
+                error: "انقطع الاتصال أثناء المتابعة. يمكنك إعادة المحاولة.",
+              });
+              return;
+            }
+          }
+        }
+      }
+      currentFiles.current = data.books.map(
+        (b, i) => incoming[b.file_index ?? i],
+      );
+      pendingFiles.current = [];
       setBooks(data.books);
     });
   }
@@ -528,14 +620,28 @@ function App() {
           </section>
         </header>
         <div ref={view} className={"view " + (empty ? "welcome" : "")}>
-          {empty ? (
+          {empty && (busy === "upload" || index?.phase === "failed") ? (
+            index ? (
+              <IndexReport
+                job={index}
+                retry={() => upload(pendingFiles.current)}
+              />
+            ) : (
+              <div className="loading">
+                <LoaderCircle />
+                جارٍ رفع الملفات والتحقق من محتواها…
+              </div>
+            )
+          ) : empty ? (
             <div className="hero">
               <Wave />
               <h1>ماذا تريد أن تعرف؟</h1>
               <p>
                 {books.length
                   ? "اسأل عن بياناتك وراجع الأرقام في صفحاتها الأصلية."
-                  : "أضف ملف بيانات، ثم اسأل عن الأرقام وقارن بين المؤشرات."}
+                  : config.auto_index
+                    ? "عند الرفع تُرسل النصوص الجديدة إلى OpenAI للفهرسة المدفوعة."
+                    : "أضف ملف بيانات، ثم اسأل عن الأرقام وقارن بين المؤشرات."}
               </p>
             </div>
           ) : (
@@ -557,6 +663,18 @@ function App() {
         </div>
         <div className={"bottom " + (empty ? "floating" : "")}>
           {!modal && notice}
+          {index?.phase === "ready" && !!books.length && (
+            <button className="index-summary" onClick={() => setModal("index")}>
+              <Check />{" "}
+              <span>
+                فهرسة 100% · {count(index.stored)} متجه ·{" "}
+                {index.tokens == null
+                  ? "الاستهلاك غير متاح"
+                  : count(index.tokens) + " توكن"}
+              </span>{" "}
+              <ChevronLeft />
+            </button>
+          )}
           <div className="composer">
             <textarea
               ref={input}
@@ -621,18 +739,21 @@ function App() {
         <Dialog
           close={close}
           title={
-            modal === "sources"
-              ? "مصادر البيانات"
-              : modal === "settings"
-                ? "إعدادات البحث"
-                : modal === "links"
-                  ? "مراجعة الروابط"
-                  : modal.name
-                    ? "تفاصيل المصدر"
-                    : "تفاصيل الإجابة"
+            modal === "index"
+              ? "تقرير الفهرسة"
+              : modal === "sources"
+                ? "مصادر البيانات"
+                : modal === "settings"
+                  ? "إعدادات البحث"
+                  : modal === "links"
+                    ? "مراجعة الروابط"
+                    : modal.name
+                      ? "تفاصيل المصدر"
+                      : "تفاصيل الإجابة"
           }
         >
           {notice}
+          {modal === "index" && index && <IndexReport job={index} />}
           {modal === "sources" && (
             <>
               <button
@@ -644,6 +765,13 @@ function App() {
                 <b>اسحب الملفات هنا أو انقر للاختيار</b>
                 <span dir="ltr">pre_ingestion.json</span>
               </button>
+              {config.auto_index && (
+                <p className="note">
+                  يفهرس OpenAI النصوص الجديدة تلقائيًا باستخدام{" "}
+                  <bdi>{config.auto_index}</bdi> وتُحفظ المتجهات في pgvector.
+                  تُحتسب رسوم على النصوص المرسلة.
+                </p>
+              )}
               <p>
                 اختر تصديرًا واحدًا أو أكثر من S3dyeh PDF، حتى ١٢ ملفًا بحجم
                 إجمالي ١٢٨ ميغابايت. تغيير المصادر يبدأ محادثة جديدة ويمسح سجل
@@ -662,7 +790,7 @@ function App() {
             <>
               {Object.entries({
                 graph: "ربط المؤشرات والجداول عبر LightRAG",
-                semantic: "البحث الدلالي عبر OpenAI",
+                semantic: "البحث الدلالي للأسئلة عبر OpenAI",
                 llm: "صياغة الإجابات عبر OpenAI",
                 semantic_links: "اقتراح روابط بين الكتب عبر OpenAI",
               }).map(([key, label]) => (
@@ -690,7 +818,10 @@ function App() {
               ))}
               <p>
                 {config.openai
-                  ? "عند تفعيل OpenAI قد ترسل الخدمة نصوصًا من الملفات والسؤال والحقائق اللازمة وقد تترتب رسوم."
+                  ? (config.auto_index
+                      ? "الفهرسة عند الرفع تلقائية ومدفوعة حتى لو عطّلت البحث الدلالي للأسئلة. "
+                      : "") +
+                    "عند تفعيل الخيارات قد تُرسل الأسئلة والحقائق اللازمة إلى OpenAI وتُحتسب رسوم."
                   : "خيارات OpenAI تحتاج إلى إعداد مفتاح الخدمة على الخادم."}
               </p>
               <div className="note">

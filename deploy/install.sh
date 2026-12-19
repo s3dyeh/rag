@@ -14,6 +14,9 @@ fi
 chmod 600 .env rag.password
 grep -Eq '^[a-f0-9]{40}$' rag.password
 chmod 755 init-db.sh
+# Use the credentials saved in the private runtime directory, even if the
+# invoking SSH session still exports an older key.
+unset OPENAI_API_KEY
 docker compose config --quiet
 docker compose up -d --no-build --wait --wait-timeout 200
 docker compose exec -T api python - < probe.py

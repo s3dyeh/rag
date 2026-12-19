@@ -26,7 +26,7 @@ from . import provider
 from .chapters import Chapter, Chapters
 from .exports import read_export, validate_header
 from .index import insert_book
-from .language import spelling_key
+from .language import search_terms, spelling_key
 
 Record = dict[str, Any]
 PDF_CONFIG = Path(__file__).resolve().parents[1] / "pdf.config.json"
@@ -139,15 +139,19 @@ class StatisticalBook:
         return self._index.text_merge
 
     @cached_property
-    def annual_cells(self) -> dict[str, Record]:
-        """Released numeric observations suitable for a reviewed annual comparison."""
+    def numeric_cells(self) -> dict[str, Record]:
+        """Use the same blocked-observation filter for all period grains."""
         observations = self._index.analytics.get("observations", [])
         blocked = {o["fact_id"] for o in observations if o.get("issue")}
         return {
             f["id"]: f
             for f in self.released_facts
-            if f.get("year") and f["id"] not in blocked
+            if f.get("numeric_value") is not None and f["id"] not in blocked
         }
+
+    @cached_property
+    def annual_cells(self) -> dict[str, Record]:
+        return {uid: f for uid, f in self.numeric_cells.items() if f.get("year")}
 
     @cached_property
     def graph_revision(self) -> str:
@@ -306,6 +310,12 @@ class StatisticalBook:
                                 "measure",
                                 "unit",
                                 "unit_kind",
+                                "unit_ar",
+                                "unit_en",
+                                "indicator",
+                                "period_label",
+                                "audit_method",
+                                "direction_check",
                                 "currency",
                                 "scale",
                                 "data_status",
@@ -419,8 +429,57 @@ class StatisticalBook:
         related = {f["id"] for f in self.related_facts(anchor)}
         return frozenset({anchor} | (related & ids))
 
+    @cached_property
+    def _subject_postings(self):
+        """Keep fallback candidate ordering identical to the original source scan."""
+        postings = defaultdict(list)
+        names = {}
+        for position, (uid, item) in enumerate(self.by_id.items()):
+            m = item["metadata"]
+            if m["kind"] != "fact":
+                continue
+            for key in ("subject_ar", "subject_en"):
+                label = m.get(key)
+                if not label:
+                    continue
+                if label not in names:
+                    names[label] = search_terms(label)
+                if terms := names[label]:
+                    postings[min(terms)].append((terms, position, uid))
+        return postings
+
+    def subject_matches(self, terms):
+        matches = {
+            (position, uid)
+            for term in terms
+            for name, position, uid in self._subject_postings.get(term, ())
+            if name <= terms
+        }
+        return [uid for _, uid in sorted(matches)]
+
+    @cached_property
+    def _fact_search(self):
+        from realsoft_pdf import evidence_search
+
+        # Older PDF deployments still expose the same uncached search.
+        factory = getattr(evidence_search, "FactSearch", None)
+        return factory(self._index) if factory else self._index.search_facts
+
     def search_facts(self, query: str) -> list[Record]:
-        return self._index.search_facts(query)
+        from .periods import monthly_matches
+
+        matches = self._fact_search(query)
+        scoped = monthly_matches(query, self.numeric_cells.values())
+        if scoped is None:
+            from .periods import annual_matches
+
+            return annual_matches(query, matches)
+        if scoped:
+            return scoped
+        # Preserve caption-based matches only if they have the requested scope.
+        from .periods import scope_matches
+
+        return [f for f in matches if scope_matches(query, f)]
 
     @cached_property
     def prose(self) -> list[Record]:
@@ -518,8 +577,8 @@ class StatisticalBook:
             result["normalized_change_to_current"] = edge["normalized_change"]
         return result
 
-    async def insert(self, rag: Any) -> str:
+    async def insert(self, rag: Any, *, progress=None) -> str:
         """Store the exact PDF records in a native LightRAG workspace."""
         if self.chapter is not None:
             raise ValueError("Only a complete book can be persisted in its index")
-        return await insert_book(rag, self)
+        return await insert_book(rag, self, progress=progress)

@@ -1,0 +1,8 @@
+services:
+  vector:
+    restart: "no"
+    ports:
+      - "127.0.0.1:${RKH_LOCAL_PG_PORT:-15491}:5432"
+networks:
+  database:
+    internal: false

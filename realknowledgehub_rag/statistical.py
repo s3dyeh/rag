@@ -12,7 +12,10 @@ from realsoft_pdf import normalize_for_search
 from realsoft_pdf.semantic_facts import _markers
 
 from .answers import _citation, _sources, number
+from .labels import AnnualLabels
+from .grid import Grid
 from .language import normalize_question
+from .periods import explicit_years
 
 
 class Unresolved(Exception):
@@ -138,6 +141,32 @@ class Catalog:
                     if len(ids) == 1:
                         self._status_notes[next(iter(ids))].update(_markers(line))
 
+    @cached_property
+    def grid(self):
+        return Grid(self)
+
+    @cached_property
+    def _named_rows(self):
+        return AnnualLabels(self)
+
+    def named_series(self, question):
+        return self._named_rows.resolve(question)
+
+    def narrow(self, question, matches):
+        """One fallback for lookups and comparisons. Respect prior restrictions."""
+        named = self.named_series(question)
+        if named:
+            # Full-text matches can come solely from unrelated captions.
+            # Preserve a competing exact subject or a previous scoped match.
+            if not matches or all(f in matches for f in named):
+                return named
+            if len(matches) > len(question.years) and not any(
+                normalize_for_search(f.get("subject_"+lang,"")) == question.subject
+                for f in matches for lang in ("ar","en")
+            ):
+                return named
+        return matches
+
     def provisional(self, fact):
         if fact.get("data_status"):
             return fact["data_status"] == "provisional"
@@ -181,9 +210,7 @@ class Plan:
         self.catalog = catalog
         self.book = catalog.book
         self.q = normalize_question(question)
-        self.request = sorted(
-            set(map(int, re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", self.q)))
-        )
+        self.request = sorted(explicit_years(self.q, words=False))
         self.facts = {}
         self.notes = {}
         self.lines = []

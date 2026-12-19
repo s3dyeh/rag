@@ -105,3 +105,20 @@ def requested_units(query: str) -> set[str]:
     ):
         units.add("percent")
     return units
+
+
+STOP = set(
+    "the a an of is was were in for how much what and did from to by which its s "
+    "في من الى حسب ما كم بلغ بلغت لعام عام سنة كانت كان هو هي".split()
+)
+
+
+def search_terms(text: str) -> set[str]:
+    words = re.findall(
+        r"[+-]?\d+(?:,\d{3})*(?:\.\d+)?|[^\W\d_]+", normalize_for_search(text)
+    )
+    return {
+        re.sub(r"^(?:وال|ال)(?=[ء-ي]{3})", "", word.replace(",", ""))
+        for word in words
+        if word not in STOP
+    }

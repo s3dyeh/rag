@@ -1,24 +1,26 @@
 """Single-worker statistical chat. Serve the React build from the same origin."""
 
 import asyncio
+import logging
 import os
 import secrets
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import monotonic
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .answers import cell_label, result_cells
 from .books import StatisticalBook
 from .conversation import Conversation
+from .embeddings import MODEL, EmbeddingError, IndexProgress
 from .exports import INVALID, MAX_BYTES, parse_export
 from .provider import setting
-from .retrieval import books_of, retrieve, review_links, valid_question
+from .retrieval import index_upload, retrieve, review_links, valid_question
 from .reviews import LinkReviews, conflicting_years, review_cells
 
 WEB = Path(__file__).resolve().parents[1] / "web" / "dist"
@@ -28,13 +30,14 @@ EXPIRED = "انتهت الجلسة. أضف مصادر البيانات من جد
 @dataclass
 class Library:
     books: list[StatisticalBook]
+    progress: IndexProgress | None = None
     chats: dict[str, Conversation] = field(default_factory=dict)
     touched: float = field(default_factory=monotonic)
 
 
 class Options(BaseModel):
     graph: bool = True
-    semantic: bool = False
+    semantic: bool | None = None
     llm: bool = False
     semantic_links: bool = False
 
@@ -74,6 +77,27 @@ def create_app(folder=None):
     sessions = OrderedDict()
     gate = asyncio.Lock()
     pg = os.getenv("RKH_VECTOR_STORAGE") == "PGVectorStorage"
+    tasks = set()
+
+    async def run_index(session):
+        progress = session.progress
+        async with gate:
+            try:
+                await index_upload(session.books, directory, progress)
+            except Exception as exc:
+                # Never expose a key, document fragment or upstream response.
+                reason = exc.status if isinstance(exc, EmbeddingError) else type(exc).__name__
+                logging.getLogger(__name__).error(
+                    "Indexing failed (%s) during %s", reason, progress.phase
+                )
+                progress.error = {
+                    401: "رفض OpenAI المفتاح. راجع إعدادات الخادم.",
+                    429: "بلغت حدّ الطلبات أو الرصيد لدى OpenAI.",
+                    "connection": "تعذّر الاتصال بخدمة OpenAI.",
+                }.get(reason, "تعذّر إكمال الفهرسة. أعد المحاولة لاستكمال الدفعات المحفوظة.")
+                progress.phase = "failed"
+            finally:
+                session.touched = monotonic()
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -101,13 +125,29 @@ def create_app(folder=None):
     def key(request):
         return request.headers.get("x-library", "")
 
-    async def library(request: Request, _=Depends(single)):
+    def lookup(request):
         token = key(request)
-        if token not in sessions:
+        if token not in sessions or monotonic() - sessions[token].touched > 3600:
             raise HTTPException(410, EXPIRED)
         sessions.move_to_end(token)
         sessions[token].touched = monotonic()
         return sessions[token]
+
+    Exclusive = Annotated[None, Depends(single)]
+
+    async def library(request: Request, _: Exclusive):
+        session = lookup(request)
+        if session.progress and session.progress.phase != "ready":
+            raise HTTPException(409, session.progress.error or "الفهرسة قيد التنفيذ.")
+        return session
+
+    Selection = Annotated[Library, Depends(library)]
+
+    @app.get("/api/index")
+    async def status(request: Request):
+        # Keep polling independent of the single writer's lock.
+        progress = lookup(request).progress
+        return progress.report() if progress else {"phase": "ready", "percent": 100}
 
     @app.get("/api/health")
     async def health():
@@ -115,33 +155,44 @@ def create_app(folder=None):
             "ok": True,
             "storage": "pgvector" if pg else "local",
             "openai": bool(setting("OPENAI_API_KEY")),
+            "auto_index": MODEL if pg else None,
         }
 
     @app.post("/api/books")
-    async def upload(request: Request, files: list[UploadFile], _=Depends(single)):
+    async def upload(
+        request: Request, response: Response, files: list[UploadFile], _: Exclusive
+    ):
         # Replacing a selection invalidates its old context, even on validation failure.
         sessions.pop(key(request), None)
         if not 1 <= len(files) <= 12 or sum(f.size or 0 for f in files) > MAX_BYTES:
             raise HTTPException(422, INVALID)
-        documents = []
-        for file in files:
+        documents = {}
+        for position, file in enumerate(files):
             name = Path((file.filename or "").replace(chr(92), "/")).name
             if Path(name).suffix.lower() != ".json":
                 raise HTTPException(422, INVALID)
-            documents.append(await asyncio.to_thread(decode, name, await file.read()))
-        books = books_of(documents)
-        if pg:
-            # Index locally at import. OpenAI is never contacted on upload.
-            await retrieve(books, directory, "", embedding="local", graph=False)
+            document = await asyncio.to_thread(decode, name, await file.read())
+            documents.setdefault(document.doc_id, (position, document))
+        books = [book for _, book in documents.values()]
+        if pg and not setting("OPENAI_API_KEY"):
+            raise HTTPException(503, "فهرسة OpenAI تحتاج مفتاحًا على الخادم.")
         token = secrets.token_urlsafe(32)
         while len(sessions) >= 3:
             sessions.popitem(last=False)
-        sessions[token] = Library(books)
+        session = sessions[token] = Library(books)
+        if pg:
+            session.progress = IndexProgress(sum(len(b.content_list) for b in books))
+            task = asyncio.create_task(run_index(session))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+            response.status_code = 202
         return {
             "token": token,
+            "index": session.progress.report() if session.progress else None,
             "books": [
                 {
                     "id": b.doc_id,
+                    "file_index": documents[b.doc_id][0],
                     "name": b.source,
                     "records": len(b.content_list),
                     "pages": b._index.document["total_pages"],
@@ -152,24 +203,25 @@ def create_app(folder=None):
         }
 
     @app.delete("/api/books")
-    async def close(request: Request, _=Depends(single)):
+    async def close(request: Request, _: Exclusive):
         sessions.pop(key(request), None)
         return {"ok": True}
 
     @app.post("/api/ask")
-    async def ask(body: Question, current=Depends(library)):
+    async def ask(body: Question, current: Selection):
         if not valid_question(body.question):
             raise HTTPException(422, "اكتب سؤالًا قصيرًا.")
         if body.thread not in current.chats and len(current.chats) >= 50:
             current.chats.pop(next(iter(current.chats)))
         previous = current.chats.get(body.thread)
         conversation = Conversation(previous.focus if previous else None)
+        semantic = pg if body.semantic is None else body.semantic
         hits = await retrieve(
             current.books,
             directory,
             body.question.strip(),
             conversation=conversation,
-            embedding="openai" if body.semantic else "local",
+            embedding="openai" if semantic else "local",
             llm=body.llm,
             graph=body.graph,
             semantic_links=body.semantic_links and body.graph,
@@ -182,17 +234,13 @@ def create_app(folder=None):
             "sources": hits.get("sources", []),
             "rows": [evidence(c, selected) for c in result_cells(selected, hits)],
             "details": {
-                k: v
-                for k, v in hits.items()
-                if k not in ("file_usage", "answer", "sources")
+                k: v for k, v in hits.items() if k not in ("file_usage", "answer", "sources")
             },
         }
 
     @app.post("/api/links")
-    async def links(options: Options, current=Depends(library)):
-        saved = await review_links(
-            current.books, directory, discover=options.semantic_links
-        )
+    async def links(options: Options, current: Selection):
+        saved = await review_links(current.books, directory, discover=options.semantic_links)
         books = {b.doc_id: b for b in current.books}
         results = []
         for link in saved.values():
@@ -207,7 +255,7 @@ def create_app(folder=None):
         return results
 
     @app.put("/api/links/{uid}")
-    async def decide(uid: str, body: Decision, current=Depends(library)):
+    async def decide(uid: str, body: Decision, current: Selection):
         try:
             LinkReviews(directory, current.books).decide(uid, body.status, body.version)
         except ValueError as exc:

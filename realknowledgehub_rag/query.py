@@ -12,6 +12,8 @@ from . import multi
 from .books import StatisticalBook, label_key, observation_name
 from .dimensions import comparison_axis, country_request, direct_cells
 from .language import normalize_question, requested_units, spelling_key
+from .labels import IN_THOUSANDS, indicator
+from .periods import Period, explicit_years, requested, without_dates, year_span
 from .reviews import approved_series, conflicting_years
 
 _LOW = r"ادنى|اقل|اوطى|انزل|lowest|min"
@@ -33,6 +35,7 @@ _FILLERS = set(
     "the of for in between from to and a by years year annual rate percentage percent did what how much was were calculate show me".split()
 )
 _COMPARISONS = {"growth", "compare"}
+_SERIES_OPS = _COMPARISONS | {"series", "sum", "average", "rank"}
 _ORDERED = {"subtract", "divide", "ratio", "share"}
 _PAIR_OPS = _ORDERED | {"rank", "compare", "sum", "average", "shares"}
 _CLAUSE = re.compile(
@@ -75,6 +78,8 @@ class Question:
     axis: str = ""
     steps: tuple["Question", ...] = ()
     window: int = 0
+    periods: tuple[Period, ...] = ()
+    bindings: tuple[str, ...] = ()
 
     @property
     def effective(self):
@@ -85,6 +90,10 @@ class Question:
         return self.operation in _COMPARISONS
 
     @property
+    def series_request(self):
+        return self.operation in _SERIES_OPS and len(self.years) >= 2
+
+    @property
     def needs_baseline(self):
         return self.comparison or self.operation == "subtract"
 
@@ -92,11 +101,27 @@ class Question:
     def units(self):
         return requested_units(self.effective)
 
+    @cached_property
+    def indicator_info(self):
+        return indicator(self.normalized)
+
+    @cached_property
+    def in_thousands(self):
+        return bool(IN_THOUSANDS.search(self.normalized))
+
     def accepts(self, fact):
+        if self.in_thousands and fact.get("scale") != 1000:
+            return False
         if (
             self.anchor_book
             and fact.get("id", fact.get("source_id")) not in self.series
         ):
+            return False
+        kind, _ = self.indicator_info
+        if kind == "energy":
+            if fact.get("unit_kind") not in {"GWh","MWh","kWh"}:
+                return False
+        elif kind and fact.get("unit_kind") != kind:
             return False
         # A growth percentage may be requested for an underlying monetary series.
         units = (
@@ -111,6 +136,9 @@ class Question:
         return {
             "original": self.original,
             "normalized": self.normalized,
+            **({"years": list(self.years)} if self.series_request else {}),
+            **({"periods": [p.label for p in self.periods]} if self.periods else {}),
+            **({"indicator": self.indicator_info[1]} if self.indicator_info[1] else {}),
             **({"resolved": self.resolved} if self.resolved else {}),
             **({"axis": self.axis} if self.axis else {}),
             **({"operations": [s.operation for s in self.steps]} if self.steps else {}),
@@ -129,10 +157,6 @@ class Question:
             self.normalized,
             count=1,
         )
-
-
-def explicit_years(text: str) -> tuple[int, ...]:
-    return tuple(dict.fromkeys(map(int, _YEAR.findall(text))))
 
 
 def _operands(tokens):
@@ -160,6 +184,10 @@ def _operands(tokens):
 
 def _operand_text(key, ops):
     """Keep the denominator and subtraction direction explicit before stripping fillers."""
+    if not ops and indicator(key)[0] == "percent" and re.search(
+        rf"\b(?:من|from)\s+{YEAR_PATTERN}\s+(?:الى|الي|to)\s+{YEAR_PATTERN}\b",key
+    ):
+        return "compare", key, ""
     if (not ops or ops == ["sum"]) and (ratio := _RATIO.search(key)):
         left, right = ratio.groups()
         total = re.match(r"(?:مجموع|اجمالي|المجموع)\s+(.+)", right)
@@ -169,7 +197,9 @@ def _operand_text(key, ops):
     if not ops and re.search(r"\b(?:ال)?اجمالي\b", key):
         # Keep a single published total as a lookup. Only add two named items.
         stripped = re.sub(r"\b(?:ال)?اجمالي\b", " ", key)
-        if _operands(re.findall(r"[^\W_]+", _YEAR.sub(" ", stripped))):
+        # A conjunction in the source title does not imply adding two indicators.
+        body = re.split(r"\b(?:في جدول|حسب جدول|from table|in table)\b", stripped)[0]
+        if _operands(re.findall(r"[^\W_]+", _YEAR.sub(" ", body))):
             return "sum", stripped, ""
     if len(ops) != 1:
         return None, key, ""
@@ -209,15 +239,69 @@ def interpret(question: str) -> Question:
 
 def _single(question: str) -> Question:
     key = normalize_question(question)
-    if not re.search(r"[^\W_]", key):
-        return Question(question, key, issue="missing_subject")
+    span = year_span(key)
     ops = [
         op for op, words in _OPERATIONS.items() if re.search(rf"\b(?:{words})\b", key)
     ]
+    if periods := requested(key):
+        subject = without_dates(key)
+        if span and len(periods) == len(span) and all(p.month > 0 for p in periods):
+            periods = tuple(sorted(periods))
+            if not ops or len(ops) == 1 and ops[0] in _SERIES_OPS:
+                return Question(
+                    question,
+                    key,
+                    ops[0] if ops else "series",
+                    span,
+                    subject,
+                    periods=periods,
+                    axis="period",
+                )
+        # Preserve the original periods for evidence and display. Date pairs
+        # represent one interval even when both years are written in full.
+        if len(periods) == 1 and (
+            not ops
+            or ops == ["average"]
+            and not re.search(r"\b(?:احسب|calculate)\b", subject)
+        ):
+            return Question(
+                question,
+                key,
+                subject=subject,
+                years=(periods[0].year,),
+                periods=periods,
+            )
+        if len(periods) == 2 and "average" in ops and len(ops) == 2:
+            ops.remove("average")
+        if len(periods) == 2 and len(ops) == 1 and ops[0] in _COMPARISONS:
+            periods = tuple(sorted(periods))
+            return Question(
+                question,
+                key,
+                ops[0],
+                tuple(p.year for p in periods),
+                subject,
+                axis="period",
+                periods=periods,
+            )
+        return Question(question, key, issue="ambiguous", periods=periods)
+    if not re.search(r"[^\W_]", key):
+        return Question(question, key, issue="missing_subject")
+    # "نسبة ... من 2023-2025" asks for published values, not a denominator.
+    if (
+        not ops
+        and len(span) > 1
+        and (year_span(key, words=False) or indicator(key)[0] != "percent")
+    ):
+        return _annual_question(
+            question, key, "series", span, _range_subject(key), False
+        )
     op, text, numerator = _operand_text(key, ops)
     # Only "subtract B from A" can reorder the dates. Keep a year before
     # the numerator in questions like "في ٢٠٢٤ كم نسبة الواردات من الصادرات؟".
-    stated_years = explicit_years(text if op == "subtract" else key)
+    stated_years = explicit_years(
+        text if op == "subtract" else key, words=op not in _COMPARISONS | _ORDERED
+    )
     if not op and not ops:
         if re.search(r"\b(?:نسبتهم|نسبتها|نسبته|النسبة|النسبه|نسبة|نسبه)[?!. ]*$", key):
             return Question(question, key, issue="denominator")
@@ -264,20 +348,40 @@ def _single(question: str) -> Question:
     if numerator or (op == "ratio" and len(stated_years) < 2):
         return Question(question, key, issue="denominator")
     subject = _content(words)
+    if op in _COMPARISONS:
+        subject = re.sub(r"\b(?:النسبي|relative)\b", "", subject).strip()
     return _annual_question(question, key, op, stated_years, subject, low)
+
+
+def _range_subject(key):
+    words = re.findall(r"[^\W_]+", _YEAR.sub(" ", key))
+    return _content(
+        w
+        for w in words
+        if w
+        not in {
+            "اعرض",
+            "اعرضلي",
+            "وريني",
+            "الفترة",
+            "الفتره",
+            "فترة",
+            "فتره",
+            "حتى",
+            "through",
+            "until",
+            "list",
+            "each",
+            "yearly",
+            "لكل",
+        }
+    )
 
 
 def _annual_question(question, key, op, stated_years, subject, low):
     years = list(stated_years) if op in _ORDERED else sorted(stated_years)
     if len(years) == 1 and op in _COMPARISONS:
         years.insert(0, years[0] - 1)
-    if (
-        len(years) == 2
-        and op not in _COMPARISONS | _ORDERED
-        and re.search(r"\d\s*(?:-|–|to|الى|حتى|ل)\s*(?:(?:سنة|عام)\s*)?\d", key)
-    ):
-        years = list(range(years[0], years[1] + 1))
-
     issue = ""
     if not subject:
         issue = "missing_subject"
@@ -334,6 +438,41 @@ def bind_comparison(book, cells, q):
 
 
 def resolve_direct(books, q):
+    if q.bindings:
+        return q
+    if (
+        not q.anchor_book
+        and not q.steps
+        and not q.issue
+        and (q.periods or len(books) == 1 and q.years)
+    ):
+        bound = []
+        for b in books:
+            ids = b.statistical_tables.grid.resolve(q)
+            if (ids == () and not q.operation and len(q.periods) == 1
+                    and q.periods[0].month > 0 and not q.comparison):
+                from .periods import monthly_matches
+
+                scoped = monthly_matches(q.normalized, b.numeric_cells.values()) or []
+                compatible = [f for f in scoped if q.accepts(f)]
+                if len(compatible) > 1:
+                    return replace(q, issue="ambiguous")
+                if compatible:
+                    ids = (compatible[0]["id"],)
+            if ids is None:
+                return replace(q, issue="ambiguous")
+            if ids:
+                bound.append((b, ids))
+        if len(bound) == 1:
+            b, ids = bound[0]
+            return replace(
+                q,
+                bindings=ids,
+                operands=(),
+                anchor_book=b.doc_id if len(books) > 1 else "",
+            )
+        if q.periods:
+            return replace(q, issue="ambiguous" if bound else "missing_period")
     if q.steps and not q.issue:
         resolved = {}
         steps = []
@@ -376,7 +515,7 @@ def resolve_direct(books, q):
         if not any(
             cell.get("unit_kind") == "percent"
             for b in books
-            for cell in b.search_facts(q.normalized)
+            for cell in b.statistical_tables.narrow(q, b.search_facts(q.normalized))
         ):
             return replace(q, issue="denominator")
     if not q.operands or q.pair or q.issue:
@@ -423,6 +562,14 @@ def _calculation_result(q, group, axis="year"):
                     and ((axis == "year" and q.comparison) or field != "percent_change")
                 ):
                     result[field] = value
+    if axis == "year" and "percentage_points" in result and q.comparison and re.search(
+        r"\b(?:نسب[ةه] (?:ال)?(?:تغير|نمو|ارتفاع|انخفاض)|التغير النسبي|(?:relative|percent(?:age)?) (?:change|growth))\b",
+        q.normalized,
+    ):
+        # A percentage-point delta is an absolute gap. Only compute relative
+        # change on explicit request and with a positive baseline.
+        base = Decimal(next(r["value"] for r in rows if r["member_id"]==group["baseline"]))
+        result["percent_change"] = format(Decimal(result["percentage_points"]) * 100 / base, ".6f") if base>0 else None
     if axis == "year" and operation in _ORDERED:
         rows.sort(key=lambda row: q.years.index(row["year"]))
         if operation == "subtract" and rows[0]["member_id"] == group["baseline"]:
@@ -586,6 +733,20 @@ def _calculate_one(book, q, reviewed, cache):
         return {"operation": op, "reason": q.issue} if op else {"reason": q.issue}
     if not op:
         return None
+    if q.bindings:
+        cells = {i: book.numeric_cells[uid] for i, uid in enumerate(q.bindings, 1)}
+        if any(not c.get("unit_kind") for c in cells.values()):
+            return {"operation": op, "reason": "incompatible_units"}
+        result = _project_once(
+            cache, ("bound", q.bindings), cells, q, q.subject, "year", 1
+        )
+        for row in result["rows"]:
+            i = int(row["member_id"])
+            year = q.years[i - 1] if q.periods else cells[i]["year"]
+            row.update(fact_id=cells[i]["id"], year=year, label=str(year))
+            if q.periods:
+                row["period"] = q.periods[i - 1].label
+        return dict(result, subject=q.subject)
     if q.pair:
         return _pair_result(book, q, cache)
     subject, years = q.subject, sorted(q.years)
@@ -606,6 +767,8 @@ def _calculate_one(book, q, reviewed, cache):
         for f in matches
         if any(label_key(f.get(k, "")) == subject for k in ("subject_ar", "subject_en"))
     ]
+    if not reviewed and not direct and (not matches or len(matches) > len(years)):
+        matches = book.statistical_tables.narrow(q, matches)
     ids = {f["id"] for f in direct or matches}
     if q.window:
         latest = max(
@@ -622,6 +785,14 @@ def _calculate_one(book, q, reviewed, cache):
             cache[key] = approved_series(books, links, book, ids, years)
         if series := cache[key]:
             return _reviewed_result(series, q, years, subject, cache)
+    if op == "series":
+        # A lookup may report gaps. Calculations must still cover every year.
+        available = {
+            book.annual_cells[uid]["year"] for uid in ids if uid in book.annual_cells
+        }
+        years = [y for y in years if y in available]
+        if not years:
+            return {"operation": op, "reason": "incomplete"}
     key = ("years", frozenset(ids), tuple(years))
     if key not in cache:
         cache[key] = book.annual_groups(

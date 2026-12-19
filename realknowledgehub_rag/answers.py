@@ -9,6 +9,8 @@ from realsoft_pdf.resources import catalog
 from . import provider
 from .books import observation_name
 from .embeddings import embedding_text
+from .periods import without_dates
+from .labels import _clean_label
 
 REASONS = {
     "denominator": "ما القيمة اللي بدك تحسب النسبة منها؟ مثلاً، كم نسبة الواردات من الصادرات في ٢٠٢٤؟",
@@ -38,6 +40,26 @@ def number(value):
     return s.rstrip("0").rstrip(".")
 
 
+def _period_cell(book, cell):
+    """Keep the printed subgroup in the answer, without duplicating a date column."""
+    if not cell.get("period"):
+        return cell
+    fact = book.numeric_cells[cell["source_id"]]
+    headings = [h["value"].strip(" :-") for h in fact.get("section_labels", ())]
+    parent = next(
+        (s for s in headings if re.search("[ء-ي]", s)), next(iter(headings), "")
+    )
+    measure = cell.get("measure", "")
+    if not without_dates(_clean_label(measure)).strip():
+        measure = ""
+    return dict(
+        cell,
+        measure=measure,
+        unit_ar=fact.get("unit_ar", cell.get("unit", "")),
+        period_parent=parent,
+    )
+
+
 def result_cells(book, hits):
     """One selection for the answer, its citations and the Gradio table."""
     analysis = hits.get("analysis") or {}
@@ -60,10 +82,17 @@ def result_cells(book, hits):
         ]
     if "rows" in analysis:
         return [
-            dict(book.by_id[r["fact_id"]]["metadata"], rank=r.get("rank"))
+            _period_cell(
+                book,
+                dict(
+                    book.by_id[r["fact_id"]]["metadata"],
+                    rank=r.get("rank"),
+                    **({"period": r["period"]} if r.get("period") else {}),
+                ),
+            )
             for r in analysis["rows"]
         ]
-    return hits["facts"] or [i["metadata"] for i in hits["suggestions"]]
+    return [_period_cell(book,c) for c in hits["facts"]] or [i["metadata"] for i in hits["suggestions"]]
 
 
 _RELATIONS = {
@@ -140,6 +169,8 @@ def _slots(cells, analysis):
     subject = observation_name(first, analysis.get("subject", ""))
     if not subject:
         return {}
+    if first.get("period_parent"):
+        subject=first["period_parent"]+" · "+subject.strip(" -")
     unit = (
         analysis.get("unit", {}).get("unit_ar")
         or first.get("unit_ar")
@@ -159,7 +190,9 @@ def _slots(cells, analysis):
         text = amount(c["value"])
         if named_pair:
             text = f"{cell_label(c)} · {text}"
-        if c.get("year"):
+        if c.get("period"):
+            text += " في " + c["period"]
+        elif c.get("year"):
             text += " عام " + str(c["year"])
         if status := status_label(c):
             text += f" ({status})"
@@ -168,6 +201,8 @@ def _slots(cells, analysis):
     fields = {} if named_pair else {"subject": subject}
     if not op:
         fields["value"] = observation(first)
+    elif op == "series":
+        fields["series"] = "\n".join(observation(c) for c in cells)
     elif op == "shares":
         fields["shares"] = "، ".join(
             f"{cell_label(cell) if named_pair else cell['year']} {number(value)}%"
@@ -197,8 +232,10 @@ def _slots(cells, analysis):
                 fields, first=observation(first), second=observation(last), gap=gap
             )
         fields.update(start=observation(first), end=observation(last))
+        if len(cells) > 2:
+            fields["intermediate"] = "\n".join(observation(c) for c in cells[1:-1])
         fields["points" if points else "difference"] = gap
-        if not points:
+        if "percent_change" in analysis:
             rate = analysis["percent_change"]
             fields["growth"] = number(rate) + "%" if rate is not None else "غير معرّف"
     return fields
@@ -249,6 +286,8 @@ def _local(hits, cells, fields, *, show_values=True):
         return REASONS[a["reason"]]
     if "rows" in a:
         op = a["operation"]
+        if op == "series":
+            return f"{fields['subject']}\n{fields['series']}"
         if op == "shares":
             title = "الحصص من المجموع"
             if fields.get("subject"):
@@ -279,11 +318,10 @@ def _local(hits, cells, fields, *, show_values=True):
         if op in ("sum", "average"):
             label = "المجموع" if op == "sum" else "المتوسط الحسابي"
             return f"{subject}\n{label} للسنوات {fields['years']} هو {fields[op]}."
-        change = (
-            fields["points"]
-            if "points" in fields
-            else f"{fields['difference']}\nمعدل النمو {fields['growth']}"
-        )
+        change = fields["points"] if "points" in fields else fields["difference"]
+        if "growth" in fields:
+            label = "التغير النسبي" if "points" in fields else "معدل النمو"
+            change += f"\n{label} {fields['growth']}"
         delta = Decimal(
             a["percentage_points"] if "points" in fields else a["difference"]
         )
@@ -294,6 +332,8 @@ def _local(hits, cells, fields, *, show_values=True):
             if delta < 0
             else "لم تتغيّر القيمة"
         )
+        if "intermediate" in fields:
+            return f"{subject}\n{fields['start']}\n{fields['intermediate']}\n{fields['end']}\n{direction}، الفرق {change}"
         return f"{subject}\n{direction} من {fields['start']} إلى {fields['end']}.\nالفرق {change}"
     if hits["facts"]:
         if hits["matching_cells"] > 1:
@@ -394,6 +434,13 @@ async def compose(book, question, hits, *, llm):
     )
     multi = "results" in a
     fields = _slots(cells, a) if eligible and not multi else {}
+    if "series" in fields:
+        missing = sorted(set(hits["query"]["years"]) - {c.get("year") for c in cells})
+        if missing:
+            fields["series"] += "\nلا توجد قيمة موثّقة للسنوات " + "، ".join(map(str, missing))
+    if "subject" in fields and (indicator := hits.get("query", {}).get("indicator")):
+        subject = fields["subject"].replace("ـ", "").strip(" -")
+        fields["subject"] = subject if indicator in subject else f"{indicator} · {subject}"
     status = "insufficient" if llm else "local"
     text = None
     graph = hits.get("graph", {})
