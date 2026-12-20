@@ -2631,7 +2631,7 @@ dependencies = [
     { name = "pgvector" },
     { name = "python-dotenv" },
     { name = "python-multipart" },
-    { name = "realsoft-pdf" },
+    { name = "s3dyeh" },
     { name = "uvicorn" },
 ]
 
@@ -2655,61 +2655,10 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8,<10" },
     { name = "python-dotenv", specifier = ">=1,<2" },
     { name = "python-multipart", specifier = ">=0.0.20" },
-    { name = "realsoft-pdf", editable = "../RealKnowledgeHub-PDF" },
+    { name = "s3dyeh", editable = "../RealKnowledgeHub-PDF" },
     { name = "uvicorn", specifier = ">=0.32,<1" },
 ]
 provides-extras = ["test"]
-
-[[package]]
-name = "realsoft-pdf"
-source = { editable = "../RealKnowledgeHub-PDF" }
-dependencies = [
-    { name = "babel" },
-    { name = "countryinfo" },
-    { name = "fonttools" },
-    { name = "lxml" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "onnxruntime" },
-    { name = "openpyxl" },
-    { name = "pdfplumber" },
-    { name = "pillow" },
-    { name = "pymupdf" },
-    { name = "pypdf" },
-    { name = "python-docx" },
-    { name = "python-pptx" },
-    { name = "pyyaml" },
-    { name = "tokenizers" },
-    { name = "zxing-cpp" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "babel", specifier = ">=2.16,<3" },
-    { name = "countryinfo", specifier = ">=0.1.2,<1" },
-    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115,<1" },
-    { name = "fonttools", specifier = ">=4.50,<5" },
-    { name = "gradio", marker = "extra == 'gradio'", specifier = ">=6,<7" },
-    { name = "httpx", marker = "extra == 'terra'", specifier = ">=0.27,<1" },
-    { name = "lxml", specifier = ">=5,<7" },
-    { name = "numpy", specifier = ">=1.26,<3" },
-    { name = "olefile", marker = "extra == 'legacy'", specifier = ">=0.47,<1" },
-    { name = "onnxruntime", specifier = ">=1.24.4,<2" },
-    { name = "openpyxl", specifier = ">=3.1.5,<4" },
-    { name = "pdfplumber", specifier = "==0.11.10" },
-    { name = "pillow", specifier = ">=11" },
-    { name = "pymupdf", specifier = "==1.28.2" },
-    { name = "pypdf", specifier = ">=7.0,<7.3" },
-    { name = "python-docx", specifier = ">=1.2,<2" },
-    { name = "python-pptx", specifier = ">=1.0.2,<2" },
-    { name = "pyyaml", specifier = ">=6,<7" },
-    { name = "striprtf", marker = "extra == 'legacy'", specifier = ">=0.0.29,<1" },
-    { name = "tokenizers", specifier = ">=0.20,<1" },
-    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32,<1" },
-    { name = "xlrd", marker = "extra == 'legacy'", specifier = ">=2.0.2,<3" },
-    { name = "zxing-cpp", specifier = ">=3.2,<4" },
-]
-provides-extras = ["gradio", "legacy", "server", "terra"]
 
 [[package]]
 name = "regex"
@@ -2827,6 +2776,61 @@ sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13
 wheels = [
     { url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", size = 310654, upload-time = "2026-04-12T08:24:02.83Z" },
 ]
+
+[[package]]
+name = "s3dyeh"
+source = { editable = "../RealKnowledgeHub-PDF" }
+dependencies = [
+    { name = "babel" },
+    { name = "countryinfo" },
+    { name = "fonttools" },
+    { name = "lxml" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "onnxruntime" },
+    { name = "openpyxl" },
+    { name = "pdfplumber" },
+    { name = "pillow" },
+    { name = "pymupdf" },
+    { name = "pypdf" },
+    { name = "python-docx" },
+    { name = "python-pptx" },
+    { name = "pyyaml" },
+    { name = "tokenizers" },
+    { name = "zxing-cpp" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "babel", specifier = ">=2.16,<3" },
+    { name = "countryinfo", specifier = ">=0.1.2,<1" },
+    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115,<1" },
+    { name = "fonttools", specifier = ">=4.50,<5" },
+    { name = "gradio", marker = "extra == 'gradio'", specifier = ">=6,<7" },
+    { name = "httpx", marker = "extra == 'gradio'", specifier = ">=0.27,<1" },
+    { name = "httpx", marker = "extra == 'vllm'", specifier = ">=0.27,<1" },
+    { name = "jsonschema", marker = "extra == 'vllm'", specifier = ">=4.23,<5" },
+    { name = "litellm", marker = "extra == 'vllm'", specifier = ">=1.81,<2" },
+    { name = "lxml", specifier = ">=5,<7" },
+    { name = "numpy", specifier = ">=1.26,<3" },
+    { name = "olefile", marker = "extra == 'legacy'", specifier = ">=0.47,<1" },
+    { name = "onnxruntime", specifier = ">=1.24.4,<2" },
+    { name = "openpyxl", specifier = ">=3.1.5,<4" },
+    { name = "pdfplumber", specifier = "==0.11.10" },
+    { name = "pillow", specifier = ">=11" },
+    { name = "pymupdf", specifier = "==1.28.2" },
+    { name = "pypdf", specifier = ">=7.0,<7.3" },
+    { name = "python-docx", specifier = ">=1.2,<2" },
+    { name = "python-dotenv", marker = "extra == 'gradio'", specifier = ">=1,<2" },
+    { name = "python-pptx", specifier = ">=1.0.2,<2" },
+    { name = "pyyaml", specifier = ">=6,<7" },
+    { name = "striprtf", marker = "extra == 'legacy'", specifier = ">=0.0.29,<1" },
+    { name = "tokenizers", specifier = ">=0.20,<1" },
+    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32,<1" },
+    { name = "xlrd", marker = "extra == 'legacy'", specifier = ">=2.0.2,<3" },
+    { name = "zxing-cpp", specifier = ">=3.2,<4" },
+]
+provides-extras = ["gradio", "legacy", "server", "vllm"]
 
 [[package]]
 name = "safehttpx"
