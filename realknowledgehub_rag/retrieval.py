@@ -18,8 +18,8 @@ from lightrag.kg.networkx_impl import NetworkXStorage
 from lightrag.kg.shared_storage import initialize_share_data
 from lightrag.namespace import NameSpace
 from lightrag.utils import EmbeddingFunc, Tokenizer
-from realsoft_pdf import normalize_for_search
-from realsoft_pdf.resources import YEAR_PATTERN
+from s3dyeh import normalize_for_search
+from s3dyeh.resources import YEAR_PATTERN
 
 from . import provider
 from .answers import compose, result_cells

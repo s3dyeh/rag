@@ -6,8 +6,8 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
-from realsoft_pdf import normalize_for_search
-from realsoft_pdf.resources import VOCABULARY, YEAR_PATTERN
+from s3dyeh import normalize_for_search
+from s3dyeh.resources import VOCABULARY, YEAR_PATTERN
 
 _AR = (
     "يناير فبراير مارس أبريل مايو يونيو يوليو أغسطس سبتمبر أكتوبر نوفمبر ديسمبر".split()
@@ -220,6 +220,8 @@ def monthly_matches(query, facts):
             available = _words(subject + " " + axis + " " + context)
             if "traded" in available:
                 available.add("متداولة")
+            if f.get("unit_kind") == "index":
+                available.update(_words(normalize_for_search("الرقم القياسي مؤشر index")))
             if not terms <= available or not terms & _words(subject + " " + axis):
                 continue
             if terms & {"قيمة", "value"} and f["unit_kind"] == "percent" and not terms & {"نسبة", "share"}:

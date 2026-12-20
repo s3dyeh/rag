@@ -3,7 +3,7 @@
 import re
 from dataclasses import replace
 
-from realsoft_pdf import normalize_for_search
+from s3dyeh import normalize_for_search
 
 from .language import spelling_key
 

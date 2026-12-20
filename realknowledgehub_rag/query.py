@@ -5,8 +5,8 @@ from dataclasses import dataclass, replace
 from decimal import Decimal, localcontext
 from functools import cached_property
 
-from realsoft_pdf import compare
-from realsoft_pdf.resources import VOCABULARY, YEAR_PATTERN
+from s3dyeh import compare
+from s3dyeh.resources import VOCABULARY, YEAR_PATTERN
 
 from . import multi
 from .books import StatisticalBook, label_key, observation_name

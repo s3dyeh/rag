@@ -6,7 +6,11 @@ Clone the RAG repository to a clean checkout on the server. Run the following in
 git pull --ff-only origin main && bash deploy/update.sh
 ```
 
-The updater builds the committed React and FastAPI sources together with a pinned revision of the PDF library from its public Git repository. It leaves existing PDF checkouts untouched. The separate s3dyeh-rag Compose project has no published ports. Wait for STAGE PASS, which checks the React assets, API and an actual vector insertion and search.
+Every run fetches the latest commit of [s3dyeh/PDF main](https://github.com/s3dyeh/PDF/tree/main) into the RAG runtime's private Git cache. Run the same command after a PDF-only change, even when Git reports that RAG is already up to date. The hosted PDF service has its own deployment and stays untouched.
+
+The build uses the exact RAG and PDF commits printed at the start. A failed fetch stops the update before Docker runs. Wait for `STAGE PASS` (React assets, API and a pgvector write and search), then `RAG ready`. The separate s3dyeh-rag Compose project has no published ports.
+
+The runtime's `active` file stores the Docker tag `<rag-commit>-<pdf-commit>`. Keep the previous image available. If installation fails, the updater attempts to restore the previous API image, including older images tagged with a single RAG commit.
 
 ## First domain setup
 

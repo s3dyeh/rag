@@ -2,7 +2,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
-from realsoft_pdf import Block, Page, ParseResult, Table
+from s3dyeh import Block, Page, ParseResult, Table
 
 from realknowledgehub_rag.api import create_app
 from realknowledgehub_rag.exports import INVALID
@@ -46,6 +46,7 @@ def upload(client, data, name="my.data.json"):
     [
         "array",
         "wrong",
+        "old-schema",
         "bad-version",
         "duplicate",
         "bad-page",
@@ -61,6 +62,8 @@ def test_invalid_selection(client, kind):
         data = []
     if kind == "wrong":
         data = {"data": 123}
+    if kind == "old-schema":
+        data["schema"] = "realsoft.pre_ingestion"
     if kind == "bad-version":
         data["schema_version"] = "2"
     if kind == "duplicate":
@@ -81,6 +84,7 @@ def test_invalid_selection(client, kind):
 
 def test_session_and_atomic_replacement(client):
     for data in (report().to_dict(), report().retrieval_dict()):
+        assert data["schema"] == "s3dyeh.pre_ingestion"
         response = upload(client, data)
         assert response.status_code == 200
         body = {

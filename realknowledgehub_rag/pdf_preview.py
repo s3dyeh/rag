@@ -1,14 +1,10 @@
-"""Host the PDF preview as a RAG consumer, supplying the project's Terra reader."""
+"""Host the PDF preview with the VLLM configured for the RAG project."""
 
 from argparse import ArgumentParser
 from pathlib import Path
 
-from realsoft_pdf.gradio_ui import launch
-from realsoft_pdf.runtime import load_pdf_runtime, use_pdf_runtime
-from realsoft_pdf.terra import TerraReader
-
-from . import provider
-from .books import PDF_CONFIG
+from s3dyeh.gradio_ui import launch
+from .books import PDF_CONFIG, pdf_reader
 
 
 def main() -> None:
@@ -17,10 +13,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=PDF_CONFIG)
     parser.add_argument("--book", type=Path, action="append")
     options = parser.parse_args()
-    with use_pdf_runtime(options.config):
-        enabled = load_pdf_runtime().terra_enabled
-    reader = TerraReader(api_key=provider.api_key, page_context=True) if enabled else None
-    launch(options.port, options.config, options.book, vision=reader)
+    launch(options.port, options.config, options.book, vllm=pdf_reader(options.config))
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ No page numbers, period defaults or values are built into the query planner.
 import re
 from itertools import pairwise
 
-from realsoft_pdf import normalize_for_search
+from s3dyeh import normalize_for_search
 
 from .answers import number
 from .books import label_key

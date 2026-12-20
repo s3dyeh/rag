@@ -8,8 +8,8 @@ from hashlib import sha256
 from pathlib import Path
 
 from lightrag.kg.shared_storage import get_namespace_lock
-from realsoft_pdf import normalize_for_search
-from realsoft_pdf.resources import YEAR_PATTERN
+from s3dyeh import normalize_for_search
+from s3dyeh.resources import YEAR_PATTERN
 
 from .books import label_key
 from .matching import POLICY, IndicatorMatcher

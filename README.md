@@ -44,7 +44,7 @@ Run from this checkout, with `RealKnowledgeHub-PDF` in a sibling directory. Skip
 uv sync --locked --python 3.13
 ```
 
-For the React interface, run `start-web.cmd` on Windows or use the commands below. The FastAPI service serves the compiled frontend and API from the same origin. Start with an empty library, then select one or more JSON exports in **إضافة مصدر**. Web uploads accept full and retrieval exports of schema `realsoft.pre_ingestion` version `1.0`. File names are arbitrary. The current limits are 12 files and 128 MiB combined. An invalid selection clears the prior context and displays **الملف غير صالح**.
+For the React interface, run `start-web.cmd` on Windows or use the commands below. The FastAPI service serves the compiled frontend and API from the same origin. Start with an empty library, then select one or more JSON exports in **إضافة مصدر**. Web uploads accept full and retrieval exports of schema `s3dyeh.pre_ingestion` version `1.0`. File names are arbitrary. The current limits are 12 files and 128 MiB combined. An invalid selection clears the prior context and displays **الملف غير صالح**.
 
 ```powershell
 npm --prefix web ci
@@ -264,7 +264,7 @@ $python = '.\.venv\Scripts\python.exe'
 & $python -X utf8 -m realknowledgehub_rag.retrieval 'C:\books\book2025.pdf' --config 'C:\books\config.json' --pages 176,211 --query 'Merchandise Exports 2024'
 ```
 
-- The fastest input is a `realsoft.pre_ingestion` 1.0 JSON export with numeric facts and `embedding_text` enabled. A S3dyeh parse ZIP rebuilds the evidence without reading the PDF again.
+- The fastest input is a `s3dyeh.pre_ingestion` 1.0 JSON export with numeric facts and `embedding_text` enabled. A S3dyeh parse ZIP rebuilds the evidence without reading the PDF again.
 - Direct PDF input uses per-page automatic routing, automatic OCR and style preservation. Use your S3dyeh config pointing to the installed ONNX models. Only PDF input accepts `--pages`.
 - Use `--index` to change the default `rag_storage_statistics` folder. LightRAG stores text and vectors locally in a workspace scoped to the book revision, embedding backend and storage directory. Existing indexes in the checkout's default folder are reused. Older custom folders need a one-time rebuild, which can incur OpenAI charges if enabled. Keep indexes private and supply the source again to rebuild the structured lookup and graph links. Prefer JSON for repeated use.
 - With no query the command indexes the book. `--output` creates a new JSON file and refuses to overwrite an existing one. Use `--query` for machine-readable search results. Interactive questions print to the console.

@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from realsoft_pdf import normalize_for_search
+from s3dyeh import normalize_for_search
 
 if TYPE_CHECKING:
     from .books import StatisticalBook

@@ -1,7 +1,7 @@
 """Read a labelled textual association from one released row."""
 
 import re
-from realsoft_pdf import normalize_for_search
+from s3dyeh import normalize_for_search
 
 
 _AFFILIATION = (

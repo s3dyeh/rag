@@ -51,7 +51,7 @@ def _records(data, name, pages, *, parents=None):
 def validate_header(data):
     _check(
         isinstance(data, dict)
-        and data.get("schema") == "realsoft.pre_ingestion"
+        and data.get("schema") == "s3dyeh.pre_ingestion"
         and data.get("schema_version") == "1.0"
     )
 

@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from realsoft_pdf import Block, Page, ParseResult, Table
+from s3dyeh import Block, Page, ParseResult, Table
 
 from realknowledgehub_rag.books import StatisticalBook
 from realknowledgehub_rag.query import calculate
@@ -591,7 +591,7 @@ def test_pdf_visual_review_uses_rag_provider_key(tmp_path, monkeypatch):
     from realknowledgehub_rag import books
 
     config = tmp_path / "pdf.config.json"
-    config.write_text('{"version":1,"terra":{"enabled":true}}')
+    config.write_text('{"version":1,"vllm":{"enabled":true,"pageContext":true}}')
     keys_requested = []
 
     def key():
@@ -608,12 +608,12 @@ def test_pdf_visual_review_uses_rag_provider_key(tmp_path, monkeypatch):
     monkeypatch.setattr(books, "parse", parse)
     StatisticalBook.read(tmp_path / "report.pdf", config=config)
     assert keys_requested == []
-    assert calls[0]["vision"].model == "gpt-6.1-terra"
-    assert calls[0]["vision"].page_context is True
+    assert calls[0]["vllm"].model == "gpt-6.1-terra"
+    assert calls[0]["vllm"].page_context is True
     config.write_text('{"version":1}')
     StatisticalBook.read(tmp_path / "report.pdf", config=config)
     assert keys_requested == []
-    assert "vision" not in calls[1]
+    assert "vllm" not in calls[1]
 
 
 def test_chat_builds_with_local_review_controls(tmp_path):

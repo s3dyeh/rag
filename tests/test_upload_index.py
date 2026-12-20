@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from realsoft_pdf import Block, Page, ParseResult
+from s3dyeh import Block, Page, ParseResult
 
 from realknowledgehub_rag import api, embeddings, provider
 

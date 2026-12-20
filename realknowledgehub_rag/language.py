@@ -2,9 +2,9 @@
 
 import re
 
-from realsoft_pdf import normalize_for_search
-from realsoft_pdf.currencies import MENTION, currency_code
-from realsoft_pdf.resources import YEAR_PATTERN
+from s3dyeh import normalize_for_search
+from s3dyeh.currencies import MENTION, currency_code
+from s3dyeh.resources import YEAR_PATTERN
 
 # Match complete phrases, longest forms first. Preserve qualifiers, negation,
 # place names, currencies, numerical signs and the original question.

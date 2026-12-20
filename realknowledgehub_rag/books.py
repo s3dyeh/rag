@@ -12,15 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from lightrag.utils import sanitize_text_for_encoding
-from realsoft_pdf import (
+from s3dyeh import (
     ParseResult,
     PreIngestionDocument,
-    TerraReader,
     normalize_for_search,
     parse,
 )
-from realsoft_pdf.retrieval import chart_scopes, release
-from realsoft_pdf.runtime import load_pdf_runtime, use_pdf_runtime
+from s3dyeh.retrieval import chart_scopes, release
+from s3dyeh.runtime import load_pdf_runtime, use_pdf_runtime
 
 from . import provider
 from .chapters import Chapter, Chapters
@@ -32,6 +31,15 @@ Record = dict[str, Any]
 PDF_CONFIG = Path(__file__).resolve().parents[1] / "pdf.config.json"
 
 
+def pdf_reader(config: Path | None):
+    with use_pdf_runtime(config):
+        runtime = load_pdf_runtime()
+    if not runtime.vllm_enabled:
+        return None
+    key = provider.api_key if runtime.key_env == "OPENAI_API_KEY" else None
+    return runtime.model_reader(api_key=key, page_context=True)
+
+
 def parse_pdf(
     path: Path,
     *,
@@ -41,11 +49,10 @@ def parse_pdf(
 ) -> ParseResult:
     if config is None and PDF_CONFIG.is_file():
         config = PDF_CONFIG
-    with use_pdf_runtime(config):
-        review = load_pdf_runtime().terra_enabled
+    reader = pdf_reader(config)
     options = (
-        {"vision": TerraReader(api_key=provider.api_key, page_context=True), "batch_size": 5}
-        if review
+        {"vllm": reader, "batch_size": 5}
+        if reader is not None
         else {}
     )
     return parse(
@@ -459,7 +466,7 @@ class StatisticalBook:
 
     @cached_property
     def _fact_search(self):
-        from realsoft_pdf import evidence_search
+        from s3dyeh import evidence_search
 
         # Older PDF deployments still expose the same uncached search.
         factory = getattr(evidence_search, "FactSearch", None)

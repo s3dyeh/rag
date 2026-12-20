@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
 
-from realsoft_pdf import normalize_for_search
+from s3dyeh import normalize_for_search
 
 from .labels import _clean_label, _label_terms, _unit_key
 from .periods import Period, cell_period, without_dates

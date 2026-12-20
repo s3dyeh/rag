@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-from realsoft_pdf import Block, Page, ParseResult, Table
+from s3dyeh import Block, Page, ParseResult, Table
 
 from realknowledgehub_rag.books import StatisticalBook
 from realknowledgehub_rag.periods import Period, requested

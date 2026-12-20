@@ -4,7 +4,7 @@ import json
 import re
 from decimal import Decimal
 
-from realsoft_pdf.resources import catalog
+from s3dyeh.resources import catalog
 
 from . import provider
 from .books import observation_name

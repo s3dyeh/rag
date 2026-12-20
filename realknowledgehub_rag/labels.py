@@ -7,8 +7,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 
-from realsoft_pdf import normalize_for_search
-from realsoft_pdf.semantic_facts import _unit
+from s3dyeh import normalize_for_search
+from s3dyeh.semantic_facts import _unit
 
 IN_THOUSANDS = re.compile(r"\b(?:بالالاف|بالآلاف|in thousands)\b")
 _REQUEST = frozenset(

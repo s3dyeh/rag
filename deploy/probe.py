@@ -6,7 +6,7 @@ import os
 import urllib.request
 from pathlib import Path
 
-from realsoft_pdf import Block, Page, ParseResult
+from s3dyeh import Block, Page, ParseResult
 
 from realknowledgehub_rag.books import StatisticalBook
 from realknowledgehub_rag.retrieval import _indexed
