@@ -1,8 +1,6 @@
 *
 !pyproject.toml
 !uv.lock
-!pdf/
-!pdf/**
 !realknowledgehub_rag/
 !realknowledgehub_rag/**
 !web/

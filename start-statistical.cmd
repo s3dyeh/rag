@@ -1,11 +1,7 @@
 @echo off
 setlocal
 pushd "%~dp0" || exit /b 1
-if not exist ".venv\Scripts\python.exe" (
-    echo Run uv sync --locked --python 3.13 in this directory first. See README.md.
-    popd
-    exit /b 1
-)
+uv sync --locked --python 3.13 || (popd & exit /b 1)
 set "BOOK=%~1"
 if /i "%~1"=="--chat" set "BOOK=%~2"
 set "SAMPLE=..\output\trade-retrieval\trade.pre_ingestion.json"

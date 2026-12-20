@@ -11,13 +11,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp OMP_NUM_THREADS=1 OPE
 WORKDIR /srv/RealKnowledgeHub-RAG
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 libstdc++6 ca-certificates && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir uv==0.10.9
 COPY pyproject.toml uv.lock ./
-COPY pdf/pyproject.toml ../RealKnowledgeHub-PDF/
-RUN uv sync --frozen --no-dev --no-cache --no-install-project --no-install-package s3dyeh --no-install-package gradio
+RUN uv sync --locked --no-dev --no-cache --no-install-project --no-install-package gradio
 ENV PATH=/srv/RealKnowledgeHub-RAG/.venv/bin:$PATH
-COPY pdf/s3dyeh ./s3dyeh
 COPY realknowledgehub_rag ./realknowledgehub_rag
 COPY --from=frontend /src/web/dist ./web/dist
-RUN mkdir /data && chown 10001:10001 /data && chmod -R a+rX s3dyeh realknowledgehub_rag web
+RUN mkdir /data && chown 10001:10001 /data && chmod -R a+rX realknowledgehub_rag web
 USER 10001:10001
 RUN python -c "import asyncpg,pgvector;from realknowledgehub_rag.api import create_app,WEB;assert (WEB/'index.html').is_file();create_app()"
 CMD ["python","-m","uvicorn","realknowledgehub_rag.api:create_app","--factory","--host","0.0.0.0","--port","8000","--no-access-log","--no-proxy-headers"]

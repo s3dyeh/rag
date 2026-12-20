@@ -732,11 +732,11 @@ wheels = [
 
 [[package]]
 name = "filelock"
-version = "4.6.1"
+version = "3.32.7"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/33/44/5d37914469482422d81588e1fa7b887f4ce7766bff6cae20fa3c954f306e/filelock-4.6.1.tar.gz", hash = "sha256:b72b07931ad7e6033dd8c056d539727a97ada691de0b78cdc4c6cdc917fcc5c0", size = 771746, upload-time = "2026-12-15T00:35:53.187Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/59/e19834834cb01a32febfbb0f8a23a9088088f5d45991824ff2bc3b5e8acb/filelock-3.32.7.tar.gz", hash = "sha256:37b8a3d9811b0f9aef7e5ec5c71bb320de52df51e6ca9bcd6f5ad81187660da7", size = 225154, upload-time = "2026-09-16T00:24:20.907Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/27/2d/cbdad25dc8ade52160e1fae87031eec54e819efe1e8d2ea59e7c48428c22/filelock-4.6.1-py3-none-any.whl", hash = "sha256:0f1ee9110f1af1516e3261b747b6b0e37329f441130399837c305e1d1344a091", size = 250431, upload-time = "2026-12-15T00:35:51.727Z" },
+    { url = "https://files.pythonhosted.org/packages/15/df/31098c5aeb4d966b553641472bd55fcf5fdfac953549894b8a765ba44e91/filelock-3.32.7-py3-none-any.whl", hash = "sha256:65ff0d0190ea42038b32bda4b77834fb05be2cad4c5b9b01aa4dfb3614536e52", size = 100157, upload-time = "2026-09-16T00:24:19.543Z" },
 ]
 
 [[package]]
@@ -2655,7 +2655,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8,<10" },
     { name = "python-dotenv", specifier = ">=1,<2" },
     { name = "python-multipart", specifier = ">=0.0.20" },
-    { name = "s3dyeh", editable = "../RealKnowledgeHub-PDF" },
+    { name = "s3dyeh", specifier = "==1.5.1" },
     { name = "uvicorn", specifier = ">=0.32,<1" },
 ]
 provides-extras = ["test"]
@@ -2779,11 +2779,14 @@ wheels = [
 
 [[package]]
 name = "s3dyeh"
-source = { editable = "../RealKnowledgeHub-PDF" }
+version = "1.5.1"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "babel" },
     { name = "countryinfo" },
+    { name = "filelock" },
     { name = "fonttools" },
+    { name = "huggingface-hub" },
     { name = "lxml" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -2799,38 +2802,10 @@ dependencies = [
     { name = "tokenizers" },
     { name = "zxing-cpp" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "babel", specifier = ">=2.16,<3" },
-    { name = "countryinfo", specifier = ">=0.1.2,<1" },
-    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115,<1" },
-    { name = "fonttools", specifier = ">=4.50,<5" },
-    { name = "gradio", marker = "extra == 'gradio'", specifier = ">=6,<7" },
-    { name = "httpx", marker = "extra == 'gradio'", specifier = ">=0.27,<1" },
-    { name = "httpx", marker = "extra == 'vllm'", specifier = ">=0.27,<1" },
-    { name = "jsonschema", marker = "extra == 'vllm'", specifier = ">=4.23,<5" },
-    { name = "litellm", marker = "extra == 'vllm'", specifier = ">=1.81,<2" },
-    { name = "lxml", specifier = ">=5,<7" },
-    { name = "numpy", specifier = ">=1.26,<3" },
-    { name = "olefile", marker = "extra == 'legacy'", specifier = ">=0.47,<1" },
-    { name = "onnxruntime", specifier = ">=1.24.4,<2" },
-    { name = "openpyxl", specifier = ">=3.1.5,<4" },
-    { name = "pdfplumber", specifier = "==0.11.10" },
-    { name = "pillow", specifier = ">=11" },
-    { name = "pymupdf", specifier = "==1.28.2" },
-    { name = "pypdf", specifier = ">=7.0,<7.3" },
-    { name = "python-docx", specifier = ">=1.2,<2" },
-    { name = "python-dotenv", marker = "extra == 'gradio'", specifier = ">=1,<2" },
-    { name = "python-pptx", specifier = ">=1.0.2,<2" },
-    { name = "pyyaml", specifier = ">=6,<7" },
-    { name = "striprtf", marker = "extra == 'legacy'", specifier = ">=0.0.29,<1" },
-    { name = "tokenizers", specifier = ">=0.20,<1" },
-    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32,<1" },
-    { name = "xlrd", marker = "extra == 'legacy'", specifier = ">=2.0.2,<3" },
-    { name = "zxing-cpp", specifier = ">=3.2,<4" },
+sdist = { url = "https://files.pythonhosted.org/packages/33/8f/60d4d7064a82943f2b4174bc88e393bc4ca746ce0ec025c684dcad526c19/s3dyeh-1.5.1.tar.gz", hash = "sha256:b4bca9a30bb923a9e4499355722350d661ac398f890a2ba9fa8666cb0dfacfbb", size = 974924, upload-time = "2026-12-20T13:05:53.116Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/15/0b/db419380474092a1c82fb2e73b44ae8b524a092d047bd790f358ec82861a/s3dyeh-1.5.1-py3-none-any.whl", hash = "sha256:5e53b664a237e233535a65da42fed032b2a2a603144550149e314b56bc3fc0cd", size = 1043404, upload-time = "2026-12-20T13:05:51.473Z" },
 ]
-provides-extras = ["gradio", "legacy", "server", "vllm"]
 
 [[package]]
 name = "safehttpx"

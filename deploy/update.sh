@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Resolve PDF main once per deployment in the RAG runtime's separate Git cache.
+# Build the committed RAG revision with its locked PyPI dependencies.
 set -euo pipefail
 umask 077
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -10,22 +10,13 @@ exec 8>"$runtime/update.lock"
 flock -n 8
 revision=$(git rev-parse --verify 'HEAD^{commit}')
 git diff --quiet "$revision" -- deploy realknowledgehub_rag web pyproject.toml uv.lock || { echo 'Commit or review local changes first'; exit 1; }
-if [[ ! -d "$runtime/pdf.git" ]]; then
-    git init --bare -q "$runtime/pdf.git"
-fi
-pdf_git=(git --git-dir="$runtime/pdf.git")
-"${pdf_git[@]}" fetch --no-tags --depth=1 https://github.com/s3dyeh/PDF.git refs/heads/main
-pdf=$("${pdf_git[@]}" rev-parse --verify 'FETCH_HEAD^{commit}')
-echo "RAG $revision | PDF $pdf"
-# A PDF-only release must leave the previous RAG image available for rollback.
-export RAG_TAG="$revision-$pdf"
+echo "RAG $revision"
+export RAG_TAG="$revision"
 context=$(mktemp -d "$runtime/release.XXXXXXXX")
 git archive "$revision" web realknowledgehub_rag pyproject.toml uv.lock deploy | tar -x -C "$context"
-mkdir "$context/pdf"
-"${pdf_git[@]}" archive "$pdf" pyproject.toml s3dyeh | tar -x -C "$context/pdf"
 cp "$context/deploy/Dockerfile" "$context/deploy/.dockerignore" "$context/"
-chmod -R a+rX "$context/pdf" "$context/realknowledgehub_rag" "$context/web"
-docker build --label "org.opencontainers.image.revision=$revision" --label "pdf.revision=$pdf" \
+chmod -R a+rX "$context/realknowledgehub_rag" "$context/web"
+docker build --label "org.opencontainers.image.revision=$revision" \
     --tag "s3dyeh-rag:$RAG_TAG" "$context"
 cd "$runtime"
 for f in compose.yaml domain.sh probe.py init-db.sh install.sh; do

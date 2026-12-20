@@ -8,7 +8,7 @@
 - وش أعلى سنة للصادرات السلعية؟
 - شنو الفرق بين ٢٠٢٣ و٢٠٢٤ في Merchandise Exports؟
 
-This standalone Arabic and English yearbook assistant uses S3dyeh PDF for extraction, passage eligibility, exact cell lookup, currency recognition, years and comparisons. Use the current sibling checkout with its currency and vocabulary modules. The project installs LightRAG from the lockfile. It runs independently of RAG-Anything.
+This standalone Arabic and English yearbook assistant uses the published S3dyeh package for extraction, passage eligibility, exact cell lookup, currency recognition, years and comparisons. The project installs S3dyeh and LightRAG from the lockfile. It runs independently of RAG-Anything.
 
 For a single query, the runner checks released facts across the selected books before opening any vector index. Resolved cells and calculations return `embedding: null`. They can still use the local LightRAG graph. The optional semantic indicator matcher and answer writer can independently call OpenAI when enabled.
 
@@ -34,11 +34,11 @@ For a single book with recognizable trade tables, the assistant first checks whe
 
 These replies carry `retrieval_method="statistical"` and per-page sources. A `limited` answer identifies missing coverage. A `clarification` asks for the missing classification or trade direction. An exact answer can complete before the vector lookup, even when OpenAI embeddings are enabled. The general retrieval path handles other queries and cross-book comparisons. The trade vocabulary is domain-specific and should be evaluated on each new publication.
 
-For a clean JSON input, use the current sibling PDF package. Its `chart_scopes` field records the chart type and labelled years separately from table values. Unverified chart estimates never supply arithmetic operands.
+For a clean JSON input, use the published S3dyeh package. Its `chart_scopes` field records the chart type and labelled years separately from table values. Unverified chart estimates never supply arithmetic operands.
 
 ## Try it on Windows
 
-Run from this checkout, with `RealKnowledgeHub-PDF` in a sibling directory. Skip installation when the virtual environment is already prepared.
+Run from this checkout to install the locked PyPI dependencies, including S3dyeh. Run the same command after dependency updates.
 
 ```powershell
 uv sync --locked --python 3.13

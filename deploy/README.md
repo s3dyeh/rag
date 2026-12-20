@@ -6,11 +6,11 @@ Clone the RAG repository to a clean checkout on the server. Run the following in
 git pull --ff-only origin main && bash deploy/update.sh
 ```
 
-Every run fetches the latest commit of [s3dyeh/PDF main](https://github.com/s3dyeh/PDF/tree/main) into the RAG runtime's private Git cache. Run the same command after a PDF-only change, even when Git reports that RAG is already up to date. The hosted PDF service has its own deployment and stays untouched.
+The image installs the published S3dyeh version recorded in `pyproject.toml` and `uv.lock` from PyPI. To upgrade S3dyeh, update its pin, run `uv lock --upgrade-package s3dyeh`, and commit the updated dependency files before deploying.
 
-The build uses the exact RAG and PDF commits printed at the start. A failed fetch stops the update before Docker runs. Wait for `STAGE PASS` (React assets, API and a pgvector write and search), then `RAG ready`. The separate s3dyeh-rag Compose project has no published ports.
+The build uses the exact RAG commit printed at the start, including its dependency lockfile. A failed dependency install stops the build. Wait for `STAGE PASS` (React assets, API and a pgvector write and search), then `RAG ready`. The separate s3dyeh-rag Compose project has no published ports.
 
-The runtime's `active` file stores the Docker tag `<rag-commit>-<pdf-commit>`. Keep the previous image available. If installation fails, the updater attempts to restore the previous API image, including older images tagged with a single RAG commit.
+The runtime's `active` file stores the Docker tag `<rag-commit>`. Keep the previous image available. If installation fails, the updater attempts to restore the previous API image, including older images tagged with `<rag-commit>-<pdf-commit>`.
 
 ## First domain setup
 

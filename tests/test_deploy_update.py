@@ -1,4 +1,4 @@
-"""Exercise the Bash updater with real local Git repositories and a fake Docker CLI."""
+"""Exercise the Bash updater with a local Git repository and a fake Docker CLI."""
 
 import os
 import shutil
@@ -27,7 +27,7 @@ def commit(repo, text):
     return git("rev-parse", "HEAD")
 
 
-def test_deploy_tracks_pdf_main_and_preserves_rollback(tmp_path):
+def test_deploy_uses_committed_dependencies_and_preserves_rollback(tmp_path):
     bash = shutil.which("bash")
     if os.name == "nt":
         bash = shutil.which(
@@ -36,7 +36,7 @@ def test_deploy_tracks_pdf_main_and_preserves_rollback(tmp_path):
     if not bash:
         pytest.skip("Deployment requires Bash")
 
-    app, pdf = tmp_path / "rag", tmp_path / "pdf"
+    app = tmp_path / "rag"
     runtime = app / "runtime"
     runtime.mkdir(parents=True)
     for path in (
@@ -54,11 +54,8 @@ def test_deploy_tracks_pdf_main_and_preserves_rollback(tmp_path):
         (app / path).parent.mkdir(exist_ok=True)
         (app / path).touch()
     (app / "deploy/install.sh").write_text('test -z "$FAIL_PROBE"\n')
-    (pdf / "s3dyeh").mkdir(parents=True)
-    (pdf / "pyproject.toml").touch()
-    marker = pdf / "s3dyeh/version.py"
-    marker.write_text("first")
-    first = commit(pdf, "first PDF")
+    lock = app / "uv.lock"
+    lock.write_text('name = "s3dyeh"\nversion = "1.5.0"\n')
 
     script = (Path(__file__).parents[1] / "deploy/update.sh").read_text()
     script = script.replace("/opt/s3dyeh-rag-runtime", '"$repo/runtime"')
@@ -68,7 +65,9 @@ def test_deploy_tracks_pdf_main_and_preserves_rollback(tmp_path):
 docker() {
     echo "$RAG_TAG $*" >> "$runtime/docker.log"
     if [[ $1 == build ]]; then
-        cat "${!#}/pdf/s3dyeh/version.py" > "$runtime/built"
+        [[ ! -e "${!#}/pdf" ]]
+        [[ -z "$FAIL_BUILD" ]] || return 1
+        cat "${!#}/uv.lock" > "$runtime/built"
     fi
 }
 """
@@ -77,20 +76,17 @@ docker() {
     )
     rag = commit(app, "RAG")
 
-    def run(*, fail=False, offline=False):
-        remote = tmp_path / "offline" if offline else pdf
+    def run(*, fail=False, fail_build=False):
         env = dict(
             os.environ,
-            GIT_ALLOW_PROTOCOL="file",
-            GIT_CONFIG_COUNT="1",
-            GIT_CONFIG_KEY_0=f"url.{remote.as_uri()}.insteadOf",
-            GIT_CONFIG_VALUE_0="https://github.com/s3dyeh/PDF.git",
+            GIT_ALLOW_PROTOCOL="none",
             FAIL_PROBE="1" if fail else "",
+            FAIL_BUILD="1" if fail_build else "",
         )
         result = subprocess.run(
             [bash, "deploy/update.sh"], cwd=app, env=env, capture_output=True, text=True
         )
-        assert (result.returncode != 0) == (fail or offline), (
+        assert (result.returncode != 0) == (fail or fail_build), (
             result.stdout + result.stderr
         )
         if fail:
@@ -100,24 +96,25 @@ docker() {
         return (runtime / "active").read_text().strip()
 
     log = runtime / "docker.log"
-    (runtime / "active").write_text(rag)
-    assert run(fail=True) == rag
-    assert f"{rag} compose up" in log.read_text()
+    legacy = f"{rag}-{'a' * 40}"
+    (runtime / "active").write_text(legacy)
+    assert run(fail=True) == legacy
+    assert f"{legacy} compose up" in log.read_text()
     previous = run()
-    assert previous == f"{rag}-{first}"
-    assert (runtime / "built").read_text() == "first"
+    assert previous == rag
+    assert 'version = "1.5.0"' in (runtime / "built").read_text()
 
-    marker.write_text("second")
-    second = commit(pdf, "PDF only")
+    lock.write_text('name = "s3dyeh"\nversion = "1.5.1"\n')
+    second = commit(app, "Update S3dyeh dependency")
+    assert run(fail_build=True) == previous
     assert run(fail=True) == previous
     assert f"{previous} compose up" in log.read_text()
     current = run()
-    assert current == f"{rag}-{second}"
-    assert (runtime / "built").read_text() == "second"
+    assert current == second
+    assert 'version = "1.5.1"' in (runtime / "built").read_text()
     builds = log.read_text()
     assert (
-        f"pdf.revision={second}" in builds and f"--tag s3dyeh-rag:{current}" in builds
+        f"org.opencontainers.image.revision={second}" in builds
+        and f"--tag s3dyeh-rag:{current}" in builds
     )
-
-    assert run(offline=True) == current
-    assert log.read_text() == builds
+    assert "pdf.revision=" not in builds
